@@ -1,0 +1,22 @@
+import streamlit as st
+import os, glob
+from datetime import datetime
+
+st.title("🧬 Genestack Intelligence Dashboard")
+
+reports = sorted(glob.glob("reports/*"), reverse=True)
+
+if not reports:
+    st.warning("No reports yet. Run './local_run_all.sh'")
+    st.stop()
+
+latest = reports[0]
+st.subheader(f"Latest Report: {os.path.basename(latest)}")
+
+if os.path.exists(f"{latest}/drift-report.md"):
+    st.markdown("## Drift Report")
+    st.code(open(f"{latest}/drift-report.md").read())
+
+if os.path.exists(f"{latest}/heatmap.md"):
+    st.markdown("## Contributor Heatmap")
+    st.image(f"{latest}/heatmap.png")
