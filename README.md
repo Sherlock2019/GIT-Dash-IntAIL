@@ -1,4 +1,4 @@
-# 🧬 Git-Dash-IntAIL
+# 🧬 Genestack-dash-INTAIL
 
 **A self-contained Git repository intelligence dashboard**
 

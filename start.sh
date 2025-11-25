@@ -2,7 +2,8 @@
 set -e
 
 echo "🧬=========================================================="
-echo "       Starting Git-Dash-IntAIL Dashboard"
+# echo "       Starting Git-Dash-IntAIL Dashboard"
+echo "       Starting Genestack-dash-INTAIL Dashboard"
 echo "==========================================================🧬"
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
