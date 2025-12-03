@@ -1,21 +1,32 @@
 import subprocess
 import statistics
 import json
+import shlex
 from datetime import datetime
 
 # -------------------------------------------------------
 # Helper: run shell command
 # -------------------------------------------------------
-def sh(cmd):
+def sh(cmd, repo_path=None):
+    """
+    Run a shell command, optionally in a specific repository directory.
+    
+    Args:
+        cmd: The command to run
+        repo_path: Optional path to repository. If provided, git commands run in that directory.
+    """
+    if repo_path and cmd.strip().startswith("git "):
+        # Add -C flag to run git command in specified directory
+        cmd = f"git -C {shlex.quote(str(repo_path))} " + cmd[4:]
     return subprocess.check_output(cmd, shell=True, text=True).strip()
 
 
 # -------------------------------------------------------
 # KPI #1 — Commit Frequency
 # -------------------------------------------------------
-def get_commit_frequency():
+def get_commit_frequency(repo_path=None):
     try:
-        count = int(sh("git rev-list --count HEAD"))
+        count = int(sh("git rev-list --count HEAD", repo_path))
         # Heuristic scaling to 0–100%
         score = min(100, (count / 2000) * 100)
         return round(score, 2), count
@@ -30,10 +41,11 @@ def get_commit_frequency():
 # - find merge commits (those with "Merge pull request")
 # - extract time difference between parent commits
 # - compute average (scaled to 0–100)
-def get_review_velocity():
+def get_review_velocity(repo_path=None):
     try:
         log = sh(
-            "git log --merges --pretty='%ct %p' --grep='Merge pull request'"
+            "git log --merges --pretty='%ct %p' --grep='Merge pull request'",
+            repo_path
         ).splitlines()
 
         deltas = []
@@ -43,7 +55,7 @@ def get_review_velocity():
                 continue
 
             merge_ts = int(parts[0])
-            parent_ts = int(sh(f"git show -s --pretty='%ct' {parts[2]}"))
+            parent_ts = int(sh(f"git show -s --pretty='%ct' {parts[2]}", repo_path))
             delta_hours = (merge_ts - parent_ts) / 3600
             deltas.append(delta_hours)
 
@@ -61,9 +73,9 @@ def get_review_velocity():
 # -------------------------------------------------------
 # KPI #3 — Churn Stability
 # -------------------------------------------------------
-def get_churn_stability():
+def get_churn_stability(repo_path=None):
     try:
-        lines = sh("git log --pretty=tformat: --numstat").splitlines()
+        lines = sh("git log --pretty=tformat: --numstat", repo_path).splitlines()
         additions, deletions = 0, 0
 
         for l in lines:
@@ -75,7 +87,7 @@ def get_churn_stability():
         churn = additions + deletions
 
         # estimate total code size
-        kloc = int(sh("git ls-files | xargs wc -l | tail -1").split()[0])
+        kloc = int(sh("git ls-files | xargs wc -l | tail -1", repo_path).split()[0])
         if kloc == 0:
             return 0, 0
 
@@ -90,10 +102,10 @@ def get_churn_stability():
 # -------------------------------------------------------
 # Collect repo health metrics
 # -------------------------------------------------------
-def load_repo_health():
-    commit_score, commit_count = get_commit_frequency()
-    review_score, review_hours = get_review_velocity()
-    churn_score, churn_ops = get_churn_stability()
+def load_repo_health(repo_path=None):
+    commit_score, commit_count = get_commit_frequency(repo_path)
+    review_score, review_hours = get_review_velocity(repo_path)
+    churn_score, churn_ops = get_churn_stability(repo_path)
 
     return {
         "Commit Frequency": {

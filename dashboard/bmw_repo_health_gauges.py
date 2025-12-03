@@ -48,7 +48,7 @@ def bmw_gauge(title, percent, theme):
     return fig
 
 
-def render_repo_health_gauges(theme=None):
+def render_repo_health_gauges(theme=None, repo_path=None):
     """Render repo health gauges using the theme system"""
     st.subheader("🏎 BMW Repo Health Dashboard")
 
@@ -71,7 +71,7 @@ def render_repo_health_gauges(theme=None):
                 "chart_grid": "#333333",
             }
 
-    data = load_repo_health()
+    data = load_repo_health(repo_path)
 
     col1, col2, col3 = st.columns(3)
 

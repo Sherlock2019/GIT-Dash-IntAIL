@@ -1,8 +1,23 @@
 # 🧬 Genestack-dash-INTAIL
 
-**A self-contained Git repository intelligence dashboard**
+**A Universal Git Repository Intelligence Dashboard**
 
-Transform any Git repository into a fully visual intelligence platform with real-time analytics, contributor insights, branch health monitoring, and AI-powered recommendations.
+Transform **any Git repository** into a fully visual intelligence platform with real-time analytics, contributor insights, branch health monitoring, and AI-powered recommendations.
+
+## 🌟 NEW: Universal Repository Scanner
+
+**Analyze ANY Git repository with just a URL!**
+
+Simply enter any Git repository URL (GitHub, GitLab, Bitbucket, etc.) and the dashboard will:
+- ✅ Clone the repository automatically
+- ✅ Extract all metrics (commits, contributors, branches, files)
+- ✅ Display comprehensive analytics and visualizations
+- ✅ Scan for component versions (Helm, Docker, OpenStack, etc.)
+- ✅ Analyze repository health and provide recommendations
+
+**No setup required - just paste a URL and click scan!**
+
+📖 **Quick Guide**: See [HOW_TO_SCAN_REPOS.md](HOW_TO_SCAN_REPOS.md) for detailed instructions
 
 ---
 
@@ -25,6 +40,14 @@ The dashboard will be available at `http://localhost:8600`
 ---
 
 ## ✨ Features
+
+### 🌐 **Universal Repository Scanner** ⭐ NEW
+- **Analyze Any Repository** - Enter any Git URL and scan instantly
+- **Automatic Cloning** - No manual setup required
+- **Comprehensive Analysis** - All metrics extracted automatically
+- **Dynamic Dashboard** - All sections adapt to scanned repository
+- **One-Click Reset** - Easy return to dashboard repository
+- **Supported Platforms** - GitHub, GitLab, Bitbucket, self-hosted Git
 
 ### 🎨 **Theme System**
 - **Dark/Light Mode Toggle** - Beautiful BMW-inspired dark theme and bright light theme

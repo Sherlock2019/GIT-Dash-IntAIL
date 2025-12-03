@@ -470,8 +470,22 @@ st.markdown(f"### 📅 Latest Report: **{os.path.basename(latest)}**")
 # ---------------------------------------------------
 # Utility: Run Git Command
 # ---------------------------------------------------
-def git(cmd):
+def git(cmd, repo_path=None):
+    """
+    Run a git command, optionally in a specific repository directory.
+    
+    Args:
+        cmd: The git command to run
+        repo_path: Optional path to repository. If provided, command runs in that directory.
+    """
     try:
+        if repo_path:
+            # Add -C flag to run git command in specified directory
+            if cmd.startswith("git "):
+                cmd = f"git -C {shlex.quote(str(repo_path))} " + cmd[4:]
+            else:
+                # If command doesn't start with 'git', prepend it
+                cmd = f"git -C {shlex.quote(str(repo_path))} {cmd}"
         return subprocess.check_output(cmd, shell=True, text=True).strip()
     except:
         return ""
@@ -482,9 +496,23 @@ if 'git_repo_url' not in st.session_state:
     # Users can change this to analyze any other repository
     st.session_state['git_repo_url'] = "https://github.com/rackerlabs/genestack"
 
+# Initialize active repo path (the repo currently being analyzed)
+if 'active_repo_path' not in st.session_state:
+    st.session_state['active_repo_path'] = None
+
+# Determine which repository to analyze (define this EARLY before any git operations)
+# Use cloned repo if available, otherwise use current directory
+ANALYZE_REPO_PATH = st.session_state.get('active_repo_path', None)
+
+# Debug: Show what repo we're analyzing
+if ANALYZE_REPO_PATH:
+    st.sidebar.success(f"🔍 Active Repo: {Path(ANALYZE_REPO_PATH).name}")
+else:
+    st.sidebar.info("🔍 Active Repo: Dashboard (current dir)")
+
 # Git Repository URL Input
 st.markdown("### 🔗 Git Repository URL")
-col1, col2 = st.columns([3, 1])
+col1, col2, col3 = st.columns([3, 1, 1])
 with col1:
     user_repo_url = st.text_input(
         "Enter Git Repository URL to analyze",
@@ -510,6 +538,13 @@ with col2:
             st.session_state['trigger_repo_clone'] = True
             st.success(f"✅ Repository set to: {cleaned_url}")
             st.rerun()
+with col3:
+    if st.button("🔄 Reset", help="Reset to analyze dashboard repository"):
+        st.session_state['active_repo_path'] = None
+        st.session_state['cloned_repo_path'] = None
+        st.session_state['repo_scan_complete'] = False
+        st.success("✅ Reset to dashboard repository")
+        st.rerun()
 
 # Display current repository URL
 current_repo_url = st.session_state.get('git_repo_url', '')
@@ -542,6 +577,7 @@ if st.session_state.get('trigger_repo_clone', False):
             if result.returncode == 0:
                 st.success(f"✅ Repository cloned successfully!")
                 st.session_state['cloned_repo_path'] = str(clone_path)
+                st.session_state['active_repo_path'] = str(clone_path)  # Set as active repo for analysis
                 st.session_state['trigger_external_scan'] = True
                 
                 # Clear old cached scan results for this repo
@@ -561,8 +597,12 @@ if st.session_state.get('trigger_repo_clone', False):
             st.error(f"❌ Error cloning repository: {str(e)}")
             st.exception(e)
 
-# Display README
-readme_path = Path("README.md")
+# Display README from analyzed repository
+if ANALYZE_REPO_PATH:
+    readme_path = Path(ANALYZE_REPO_PATH) / "README.md"
+else:
+    readme_path = Path("README.md")
+
 if readme_path.exists():
     try:
         with open(readme_path, 'r', encoding='utf-8') as f:
@@ -577,31 +617,103 @@ if readme_path.exists():
 # Extract Git Metrics
 # ---------------------------------------------------
 
+# Display comprehensive repository overview
+st.markdown("---")
+st.markdown("## 📊 Repository Overview")
+
+# Debug info
+with st.expander("🔍 Debug Info", expanded=False):
+    st.write("**Session State:**")
+    st.write(f"- active_repo_path: `{st.session_state.get('active_repo_path', 'None')}`")
+    st.write(f"- cloned_repo_path: `{st.session_state.get('cloned_repo_path', 'None')}`")
+    st.write(f"- git_repo_url: `{st.session_state.get('git_repo_url', 'None')}`")
+    st.write(f"**ANALYZE_REPO_PATH:** `{ANALYZE_REPO_PATH}`")
+
+if ANALYZE_REPO_PATH:
+    st.success(f"✅ **Currently Analyzing:** `{ANALYZE_REPO_PATH}`")
+    
+    # Get basic repo info
+    try:
+        repo_name = Path(ANALYZE_REPO_PATH).name
+        total_commits = git("git rev-list --count HEAD", ANALYZE_REPO_PATH)
+        total_branches = len([b for b in git("git branch -r", ANALYZE_REPO_PATH).split("\n") if b.strip()])
+        total_contributors = len([c for c in git("git shortlog -sn --all", ANALYZE_REPO_PATH).split("\n") if c.strip()])
+        latest_commit = git("git log -1 --pretty=format:'%h - %s (%ar by %an)'", ANALYZE_REPO_PATH)
+        
+        col1, col2, col3, col4 = st.columns(4)
+        with col1:
+            st.metric("📦 Repository", repo_name)
+        with col2:
+            st.metric("📝 Total Commits", total_commits)
+        with col3:
+            st.metric("🌿 Branches", total_branches)
+        with col4:
+            st.metric("👥 Contributors", total_contributors)
+        
+        st.info(f"🕐 **Latest Commit:** {latest_commit}")
+    except Exception as e:
+        st.warning(f"Could not fetch repository overview: {str(e)}")
+else:
+    st.info(f"📊 **Analyzing Repository:** Current directory (dashboard repo)")
+    st.caption("💡 **Tip:** Enter a Git repository URL above and click 'Scan This Repo' to analyze any external repository!")
+
+st.markdown("---")
+
+# Quick Navigation / Table of Contents
+with st.expander("📑 Quick Navigation - Jump to Section", expanded=False):
+    st.markdown("""
+    **Dashboard Sections:**
+    - 📊 Repository Overview (above)
+    - 🥇 Top 3 Contributors with Medals (below)
+    - 🏎 BMW Repo Health Dashboard
+    - 👥 **Top 5 Contributors Table**
+    - 🌿 **Top 5 Active Branches**
+    - 🔀 **Top 5 Branches — Pull / Merge Requests (Chart)**
+    - 🔥 **Top Moving Parts & Updates (Top 5 Files)**
+    - 🗂 **Top 10 Modified Files per Branch**
+    - 🔥 GitHub-Style Contribution Calendar
+    - 🌿 **Top 10 Active Branches (Full Table)**
+    - 🔄 **Last 10 PRs (Merged)**
+    - 📦 Version Inventory Scanner
+    - 🔧 OpenStack Compatibility Analysis
+    
+    💡 **Tip:** Scroll down to see all sections!
+    """)
+
+st.markdown("---")
+
 # Initialize insights_df early (used in moved sections)
 insights_df = pd.DataFrame()
 
 # 1. Contributors
-contributors = git("git shortlog -sn --all")
-contributors_list = [l.strip() for l in contributors.split("\n") if l.strip()]
-contrib_df = pd.DataFrame(
-    [l.split(maxsplit=1) for l in contributors_list[:10]],
-    columns=["Commits", "Contributor"]
-)
-contrib_df["Commits"] = contrib_df["Commits"].astype(int)
+try:
+    contributors = git("git shortlog -sn --all", ANALYZE_REPO_PATH)
+    contributors_list = [l.strip() for l in contributors.split("\n") if l.strip()]
+    if contributors_list:
+        contrib_df = pd.DataFrame(
+            [l.split(maxsplit=1) for l in contributors_list[:10]],
+            columns=["Commits", "Contributor"]
+        )
+        contrib_df["Commits"] = contrib_df["Commits"].astype(int)
+    else:
+        contrib_df = pd.DataFrame(columns=["Commits", "Contributor"])
+except Exception as e:
+    st.error(f"Error extracting contributors: {e}")
+    contrib_df = pd.DataFrame(columns=["Commits", "Contributor"])
 
 # 2. Branch Commit Count
-branches = git("git branch -r --format='%(refname:short)'").split("\n")
+branches = git("git branch -r --format='%(refname:short)'", ANALYZE_REPO_PATH).split("\n")
 branch_data = []
 for b in branches:
     if not b.strip():
         continue
-    count = git(f"git rev-list --count {b}") or "0"
+    count = git(f"git rev-list --count {b}", ANALYZE_REPO_PATH) or "0"
     branch_data.append([b, int(count)])
 branch_df = pd.DataFrame(branch_data, columns=["Branch", "Commits"])
 branch_df = branch_df.sort_values("Commits", ascending=False).head(10)
 
 def branch_updated_files(branch_name: str) -> int:
-    files_output = git(f"git log {branch_name} --pretty=format:'' --name-only")
+    files_output = git(f"git log {branch_name} --pretty=format:'' --name-only", ANALYZE_REPO_PATH)
     if not files_output:
         return 0
     files = {line.strip() for line in files_output.split("\n") if line.strip()}
@@ -610,7 +722,7 @@ def branch_updated_files(branch_name: str) -> int:
 branch_df["Updated Files"] = branch_df["Branch"].apply(branch_updated_files)
 
 def branch_top_files(branch_name: str, limit: int = 10) -> str:
-    files_output = git(f"git log {branch_name} --pretty=format:'' --name-only")
+    files_output = git(f"git log {branch_name} --pretty=format:'' --name-only", ANALYZE_REPO_PATH)
     if not files_output:
         return ""
     counts = {}
@@ -629,7 +741,7 @@ def branch_latest_diff(branch_name: str, file_path: str | None = None, max_chars
     history_cmd = f"git log -2 --pretty=format:%H {shlex.quote(branch_name)}"
     if file_path:
         history_cmd += f" -- {shlex.quote(file_path)}"
-    hashes = [line.strip() for line in git(history_cmd).split("\n") if line.strip()]
+    hashes = [line.strip() for line in git(history_cmd, ANALYZE_REPO_PATH).split("\n") if line.strip()]
     if not hashes:
         return "No diff available"
     if len(hashes) == 1:
@@ -640,7 +752,7 @@ def branch_latest_diff(branch_name: str, file_path: str | None = None, max_chars
         diff_cmd = f"git diff {shlex.quote(hashes[1])} {shlex.quote(hashes[0])}"
         if file_path:
             diff_cmd += f" -- {shlex.quote(file_path)}"
-    diff_output = git(diff_cmd)
+    diff_output = git(diff_cmd, ANALYZE_REPO_PATH)
     if not diff_output:
         return "No diff available"
     diff_output = diff_output.strip()
@@ -651,14 +763,15 @@ def branch_latest_diff(branch_name: str, file_path: str | None = None, max_chars
 def branch_recent_updates(branch_name: str, limit: int = 5) -> list[str]:
     log_output = git(
         f"git log {shlex.quote(branch_name)} -{limit} "
-        "--pretty=format:'%ad — %h %s' --date=iso"
+        "--pretty=format:'%ad — %h %s' --date=iso",
+        ANALYZE_REPO_PATH
     )
     if not log_output:
         return []
     return [line.strip() for line in log_output.split("\n") if line.strip()]
 
 def branch_file_details(branch_name: str, limit: int = 10):
-    log_output = git(f"git log {branch_name} --pretty=format:'%ad||' --date=short --name-only")
+    log_output = git(f"git log {branch_name} --pretty=format:'%ad||' --date=short --name-only", ANALYZE_REPO_PATH)
     if not log_output:
         return []
     stats = {}
@@ -720,7 +833,7 @@ def render_editable_table(df: pd.DataFrame, key: str, column_config: dict | None
     )
 
 # 3. Most Modified Files
-changes = git("git log --name-only --pretty=format:'' | grep -v '^$' | sort | uniq -c | sort -nr")
+changes = git("git log --name-only --pretty=format:'' | grep -v '^$' | sort | uniq -c | sort -nr", ANALYZE_REPO_PATH)
 file_lines = [l.strip() for l in changes.split("\n") if l.strip()][:10]
 file_df = pd.DataFrame(
     [l.split(maxsplit=1) for l in file_lines],
@@ -768,7 +881,7 @@ def analyze_file_risk(file_path: str, changes: int) -> dict:
 # ---------------------------------------------------
 # Pull Requests (Last 10)
 # ---------------------------------------------------
-raw_prs = git("git log --merges --pretty=format:'%H|%an|%ad|%s' -10")
+raw_prs = git("git log --merges --pretty=format:'%H|%an|%ad|%s' -10", ANALYZE_REPO_PATH)
 pr_rows = []
 for row in raw_prs.split("\n"):
     if "|" not in row:
@@ -916,7 +1029,7 @@ if not contrib_df.empty and len(contrib_df) >= 3:
         for branch in branch_df['Branch'].head(10):  # Check top 10 branches
             try:
                 branch_escaped = shlex.quote(branch)
-                branch_commits = git(f"git log {branch_escaped} --author='{escaped_name}' --pretty=format:'%H' 2>/dev/null | wc -l")
+                branch_commits = git(f"git log {branch_escaped} --author='{escaped_name}' --pretty=format:'%H' 2>/dev/null | wc -l", ANALYZE_REPO_PATH)
                 commit_count = int(branch_commits.strip()) if branch_commits.strip().isdigit() else 0
                 if commit_count > 0:
                     branch_stats[branch] = commit_count
@@ -927,7 +1040,7 @@ if not contrib_df.empty and len(contrib_df) >= 3:
         file_stats = {}
         try:
             all_files_cmd = f"git log --author='{escaped_name}' --pretty=format:'' --name-only 2>/dev/null | grep -v '^$' | sort | uniq -c | sort -nr | head -10"
-            all_files = git(all_files_cmd)
+            all_files = git(all_files_cmd, ANALYZE_REPO_PATH)
             if all_files:
                 for line in all_files.split('\n')[:10]:
                     if line.strip():
@@ -991,7 +1104,7 @@ if not contrib_df.empty and len(contrib_df) >= 3:
     # BMW Repo Health Gauges - Real Git-based KPIs
     if REPO_HEALTH_GAUGES_AVAILABLE and PLOTLY_AVAILABLE:
         try:
-            render_repo_health_gauges(theme=theme)
+            render_repo_health_gauges(theme=theme, repo_path=ANALYZE_REPO_PATH)
         except Exception as e:
             st.error(f"Error rendering repo health gauges: {str(e)}")
             st.info("Falling back to basic metrics display...")
@@ -999,6 +1112,12 @@ if not contrib_df.empty and len(contrib_df) >= 3:
         st.info("Repo health gauges not available. Install required dependencies.")
     
     st.markdown("---")
+    
+    # ============================================
+    # TOP 5 AND TOP 10 CHARTS SECTION
+    # ============================================
+    st.markdown("## 📊 Top 5 & Top 10 Analytics")
+    st.info("💡 **Quick Stats:** View the most active contributors, branches, files, and PRs at a glance!")
     
     # Top 5 Contributors Table
     st.markdown("### 👥 Top 5 Contributors")
@@ -1135,7 +1254,7 @@ if not contrib_df.empty and len(contrib_df) >= 3:
     # GitHub-style Contribution Calendar
     st.markdown("### 🔥 GitHub-Style Contribution Calendar (Last 12 Months)")
     
-    calendar_raw = git("git log --pretty=format:'%an|%ad' --date=short")
+    calendar_raw = git("git log --pretty=format:'%an|%ad' --date=short", ANALYZE_REPO_PATH)
     calendar_records = []
     for line in calendar_raw.split("\n"):
         if "|" not in line:
@@ -1238,8 +1357,8 @@ if VERSION_INVENTORY_AVAILABLE:
     if st.session_state.get('run_scan', False):
         with st.spinner("Scanning repository... This may take a few minutes."):
             try:
-                # Use cloned repo path if available, otherwise use current directory
-                repo_path = st.session_state.get('cloned_repo_path', os.getcwd())
+                # Use active repo path if available, otherwise use current directory
+                repo_path = st.session_state.get('active_repo_path', os.getcwd())
                 st.info(f"📂 Scanning: {repo_path}")
                 scanner = VersionInventory(repo_path=repo_path)
                 inventory = scanner.scan_all()
@@ -1486,8 +1605,8 @@ if REPO_SCANNER_AVAILABLE:
     if st.session_state.get('run_repo_scan', False):
         with st.spinner("Scanning repository and analyzing compatibility... This may take a few minutes."):
             try:
-                # Use cloned repo path if available, otherwise use current directory
-                repo_path = st.session_state.get('cloned_repo_path', os.getcwd())
+                # Use active repo path if available, otherwise use current directory
+                repo_path = st.session_state.get('active_repo_path', os.getcwd())
                 st.info(f"📂 Scanning: {repo_path}")
                 scanner = OpenStackRepoScanner(repo_path=repo_path)
                 

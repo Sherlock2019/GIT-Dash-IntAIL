@@ -14,11 +14,15 @@ cd "$SCRIPT_DIR"
 PORT=${PORT:-8600}
 SERVER_IP=${SERVER_IP:-"0.0.0.0"}
 
+echo ""
 echo "🧬=========================================================="
 echo "       Starting Genestack-dash-INTAIL Dashboard"
+echo "       Universal Git Repository Analyzer"
 echo "==========================================================🧬"
-echo "Working directory: $(pwd)"
-echo "Python version: $(python3 --version)"
+echo ""
+echo "📁 Working directory: $(pwd)"
+echo "🐍 Python version: $(python3 --version)"
+echo "🌐 Server: $SERVER_IP:$PORT"
 echo ""
 
 # Kill any existing Streamlit processes on the target port
@@ -58,27 +62,64 @@ pip install --upgrade pip -q
 pip install -q -r "$SCRIPT_DIR/requirements.txt"
 
 echo ""
-echo "Checking for required files..."
-echo "  version_inventory.py: $([ -f version_inventory.py ] && echo '✅' || echo '❌')"
-echo "  openstack_repo_scanner.py: $([ -f openstack_repo_scanner.py ] && echo '✅' || echo '❌')"
-echo "  dashboard/app.py: $([ -f dashboard/app.py ] && echo '✅' || echo '❌')"
+echo "🔍 Checking for required files..."
+echo "  version_inventory.py: $([ -f version_inventory.py ] && echo '✅' || echo '❌ (optional)')"
+echo "  openstack_repo_scanner.py: $([ -f openstack_repo_scanner.py ] && echo '✅' || echo '❌ (optional)')"
+echo "  dashboard/app.py: $([ -f dashboard/app.py ] && echo '✅' || echo '❌ REQUIRED')"
+echo "  dashboard/repo_health_metrics.py: $([ -f dashboard/repo_health_metrics.py ] && echo '✅' || echo '❌ (optional)')"
+echo "  dashboard/bmw_repo_health_gauges.py: $([ -f dashboard/bmw_repo_health_gauges.py ] && echo '✅' || echo '❌ (optional)')"
 echo ""
+
+# Check if dashboard/app.py exists (required)
+if [ ! -f dashboard/app.py ]; then
+    echo "❌ ERROR: dashboard/app.py not found!"
+    echo "   Please ensure you're running this script from the project root directory."
+    exit 1
+fi
 
 echo "🧠 Generating latest intelligence reports..."
-python3 "$SCRIPT_DIR/drift/detect_drift.py" || true
-python3 "$SCRIPT_DIR/heatmap/contributor_heatmap.py" || true
+if [ -f "$SCRIPT_DIR/drift/detect_drift.py" ]; then
+    python3 "$SCRIPT_DIR/drift/detect_drift.py" || echo "⚠️  Drift detection skipped (optional)"
+else
+    echo "ℹ️  Drift detection not available (optional)"
+fi
+
+if [ -f "$SCRIPT_DIR/heatmap/contributor_heatmap.py" ]; then
+    python3 "$SCRIPT_DIR/heatmap/contributor_heatmap.py" || echo "⚠️  Heatmap generation skipped (optional)"
+else
+    echo "ℹ️  Heatmap generation not available (optional)"
+fi
 
 echo "📨 Sending notifications (Slack + Teams if configured)..."
-python3 "$SCRIPT_DIR/notify/slack_notify.py" || true
-python3 "$SCRIPT_DIR/notify/teams_notify.py" || true
+if [ -f "$SCRIPT_DIR/notify/slack_notify.py" ]; then
+    python3 "$SCRIPT_DIR/notify/slack_notify.py" || echo "⚠️  Slack notification skipped (optional)"
+else
+    echo "ℹ️  Slack notifications not configured (optional)"
+fi
+
+if [ -f "$SCRIPT_DIR/notify/teams_notify.py" ]; then
+    python3 "$SCRIPT_DIR/notify/teams_notify.py" || echo "⚠️  Teams notification skipped (optional)"
+else
+    echo "ℹ️  Teams notifications not configured (optional)"
+fi
 
 echo ""
-echo "🌐 Launching dashboard..."
-echo "You can connect using:"
-echo "  ▶ http://localhost:$PORT"
-echo "  ▶ http://$SERVER_IP:$PORT"
+echo "🚀=========================================================="
+echo "   Launching Dashboard..."
+echo "==========================================================🚀"
 echo ""
-echo "================================================"
+echo "📡 You can access the dashboard at:"
+echo "   ▶ Local:    http://localhost:$PORT"
+echo "   ▶ Network:  http://$SERVER_IP:$PORT"
+echo ""
+echo "💡 TIP: To analyze any Git repository:"
+echo "   1. Enter the repository URL in the text box"
+echo "   2. Click '🔍 Scan This Repo'"
+echo "   3. Wait for cloning to complete"
+echo "   4. View comprehensive analytics!"
+echo ""
+echo "🛑 To stop the dashboard: Press Ctrl+C"
+echo "==========================================================🚀"
 echo ""
 
 # Run streamlit from the project root with relative path
