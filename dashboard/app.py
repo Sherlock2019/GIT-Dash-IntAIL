@@ -543,6 +543,11 @@ if st.session_state.get('trigger_repo_clone', False):
                 st.success(f"✅ Repository cloned successfully!")
                 st.session_state['cloned_repo_path'] = str(clone_path)
                 st.session_state['trigger_external_scan'] = True
+                
+                # Clear old cached scan results for this repo
+                st.session_state['repo_scan_complete'] = False
+                st.session_state['clear_old_reports'] = True
+                
                 st.info(f"📁 Repository cloned to: {clone_path}")
                 st.info("🔄 Refreshing page to start scan...")
                 time.sleep(1)  # Brief pause to show messages
@@ -1430,7 +1435,15 @@ if repo_inventory_csv.exists():
             with open(recommended_stack_json, 'r') as f:
                 recommended_stack = json.load(f)
         
-        st.success(f"📄 Loaded existing repository scan: {len(repo_table_df)} components from {repo_inventory_csv.name}")
+        # Determine which repo was scanned by checking file paths
+        scanned_repo = "local repository"
+        if not repo_table_df.empty and 'File' in repo_table_df.columns:
+            first_file = str(repo_table_df['File'].iloc[0])
+            if 'temp_repos/' in first_file:
+                repo_name = first_file.split('temp_repos/')[1].split('/')[0]
+                scanned_repo = f"temp_repos/{repo_name}"
+        
+        st.success(f"📄 Loaded existing scan: {len(repo_table_df)} components from **{scanned_repo}**")
     except Exception as e:
         pass
 
@@ -1452,6 +1465,17 @@ if REPO_SCANNER_AVAILABLE:
         if st.button("🔄 Run Repository Scan", type="primary"):
             st.session_state['run_repo_scan'] = True
             st.session_state['scrape_releases'] = scrape_check
+    
+    # Clear old reports if requested (when scanning new repo)
+    if st.session_state.get('clear_old_reports', False):
+        st.session_state['clear_old_reports'] = False
+        import shutil
+        if report_dir.exists():
+            # Delete old OpenStack scan reports
+            for old_file in [repo_inventory_csv, repo_inventory_json, recommended_stack_json]:
+                if old_file.exists():
+                    old_file.unlink()
+            st.info("🗑️ Cleared old scan results to prepare for new repository scan")
     
     # Auto-trigger scan if external repo was just cloned
     if st.session_state.get('trigger_external_scan', False):
