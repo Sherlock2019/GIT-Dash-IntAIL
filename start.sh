@@ -1,6 +1,6 @@
-#!/bin/bash
-# Start script for the OpenStack Intelligence Dashboard
-# This ensures the app runs from the correct directory
+#!/usr/bin/env bash
+# Start script for the Genestack Intelligence Dashboard
+# Kills existing processes and ensures clean startup
 
 set -e
 
@@ -19,6 +19,29 @@ echo "       Starting Genestack-dash-INTAIL Dashboard"
 echo "==========================================================🧬"
 echo "Working directory: $(pwd)"
 echo "Python version: $(python3 --version)"
+echo ""
+
+# Kill any existing Streamlit processes on the target port
+echo "🔍 Checking for existing processes on port $PORT..."
+EXISTING_PID=$(lsof -ti:$PORT 2>/dev/null || true)
+if [ ! -z "$EXISTING_PID" ]; then
+    echo "⚠️  Found existing process(es) on port $PORT: $EXISTING_PID"
+    echo "🔪 Killing existing process(es)..."
+    kill -9 $EXISTING_PID 2>/dev/null || true
+    sleep 2
+    echo "✅ Port $PORT is now free"
+else
+    echo "✅ Port $PORT is available"
+fi
+
+# Also kill any streamlit processes that might be running
+STREAMLIT_PIDS=$(pgrep -f "streamlit run" 2>/dev/null || true)
+if [ ! -z "$STREAMLIT_PIDS" ]; then
+    echo "🔪 Killing existing Streamlit processes: $STREAMLIT_PIDS"
+    kill -9 $STREAMLIT_PIDS 2>/dev/null || true
+    sleep 1
+fi
+
 echo ""
 
 # Ensure virtual environment exists
@@ -62,3 +85,5 @@ echo ""
 streamlit run dashboard/app.py \
     --server.port=$PORT \
     --server.address=$SERVER_IP
+
+echo "==============================================================="
