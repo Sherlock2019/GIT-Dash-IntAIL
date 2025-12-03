@@ -494,7 +494,7 @@ with col1:
         key="repo_url_input"
     )
 with col2:
-    if st.button("🔍 Use This Repo", type="primary"):
+    if st.button("🔍 Scan This Repo", type="primary"):
         if user_repo_url:
             # Clean up the URL
             cleaned_url = user_repo_url.strip()
@@ -507,6 +507,7 @@ with col2:
                 cleaned_url = cleaned_url[:-4]
             
             st.session_state['git_repo_url'] = cleaned_url
+            st.session_state['trigger_repo_clone'] = True
             st.success(f"✅ Repository set to: {cleaned_url}")
             st.rerun()
 
@@ -514,6 +515,43 @@ with col2:
 current_repo_url = st.session_state.get('git_repo_url', '')
 if current_repo_url:
     st.markdown(f"**📦 Currently Analyzing:** [{current_repo_url}]({current_repo_url})")
+
+# Clone and scan external repository if triggered
+if st.session_state.get('trigger_repo_clone', False):
+    st.session_state['trigger_repo_clone'] = False
+    
+    with st.spinner(f"🔄 Cloning repository: {current_repo_url}"):
+        try:
+            # Create temp directory for cloned repos
+            temp_repos_dir = Path("temp_repos")
+            temp_repos_dir.mkdir(exist_ok=True)
+            
+            # Extract repo name from URL
+            repo_name = current_repo_url.rstrip('/').split('/')[-1]
+            clone_path = temp_repos_dir / repo_name
+            
+            # Remove existing clone if present
+            if clone_path.exists():
+                import shutil
+                shutil.rmtree(clone_path)
+            
+            # Clone the repository
+            clone_cmd = f"git clone --depth 1 {current_repo_url} {clone_path}"
+            result = subprocess.run(clone_cmd, shell=True, capture_output=True, text=True, timeout=300)
+            
+            if result.returncode == 0:
+                st.success(f"✅ Repository cloned successfully!")
+                st.session_state['cloned_repo_path'] = str(clone_path)
+                st.session_state['trigger_external_scan'] = True
+                st.info(f"📁 Repository cloned to: {clone_path}")
+            else:
+                st.error(f"❌ Failed to clone repository: {result.stderr}")
+                st.session_state['cloned_repo_path'] = None
+        except subprocess.TimeoutExpired:
+            st.error("❌ Clone operation timed out (>5 minutes)")
+        except Exception as e:
+            st.error(f"❌ Error cloning repository: {str(e)}")
+            st.exception(e)
 
 # Display README
 readme_path = Path("README.md")
@@ -1192,7 +1230,9 @@ if VERSION_INVENTORY_AVAILABLE:
     if st.session_state.get('run_scan', False):
         with st.spinner("Scanning repository... This may take a few minutes."):
             try:
-                repo_path = os.getcwd()
+                # Use cloned repo path if available, otherwise use current directory
+                repo_path = st.session_state.get('cloned_repo_path', os.getcwd())
+                st.info(f"📂 Scanning: {repo_path}")
                 scanner = VersionInventory(repo_path=repo_path)
                 inventory = scanner.scan_all()
                 
@@ -1396,10 +1436,17 @@ if REPO_SCANNER_AVAILABLE:
             st.session_state['run_repo_scan'] = True
             st.session_state['scrape_releases'] = scrape_check
     
+    # Auto-trigger scan if external repo was just cloned
+    if st.session_state.get('trigger_external_scan', False):
+        st.session_state['trigger_external_scan'] = False
+        st.session_state['run_repo_scan'] = True
+    
     if st.session_state.get('run_repo_scan', False):
         with st.spinner("Scanning repository and analyzing compatibility... This may take a few minutes."):
             try:
-                repo_path = os.getcwd()
+                # Use cloned repo path if available, otherwise use current directory
+                repo_path = st.session_state.get('cloned_repo_path', os.getcwd())
+                st.info(f"📂 Scanning: {repo_path}")
                 scanner = OpenStackRepoScanner(repo_path=repo_path)
                 
                 # Scrape if requested
