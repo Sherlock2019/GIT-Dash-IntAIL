@@ -1532,9 +1532,9 @@ if REPO_SCANNER_AVAILABLE:
                     st.session_state['scan_checks_count'] = len(table)
                     
                     st.success(f"✅ Scan complete! Found {len(components)} component versions, {len(table)} compatibility checks.")
-                    st.info("🔄 Refreshing to display results...")
-                    time.sleep(1)
-                    st.rerun()
+                    st.info("📊 **Results are ready!** Scroll down to the 'Component Compatibility Table' section below to view the analysis.")
+                    st.info("💡 Or refresh the page (F5) to see the results at the top.")
+                    # Don't auto-rerun - let user see success message and scroll/refresh manually
             except Exception as e:
                 st.error(f"Error scanning repository: {str(e)}")
                 st.exception(e)
