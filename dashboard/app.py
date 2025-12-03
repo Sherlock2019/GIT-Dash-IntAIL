@@ -489,7 +489,8 @@ if 'git_repo_url' not in st.session_state:
     # Clean up the URL
     if detected_url:
         if detected_url.startswith("git@"):
-            detected_url = detected_url.replace(":", "/").replace("git@", "https://")
+            # Convert git@github.com:user/repo.git to https://github.com/user/repo
+            detected_url = detected_url.replace("git@", "https://").replace(".com:", ".com/", 1).replace(".org:", ".org/", 1)
         elif detected_url.startswith("git://"):
             detected_url = detected_url.replace("git://", "https://")
         if detected_url.endswith(".git"):
@@ -504,7 +505,7 @@ with col1:
     user_repo_url = st.text_input(
         "Enter Git Repository URL to analyze",
         value=st.session_state['git_repo_url'],
-        placeholder="https://github.com/rackerlabs/genestack",
+        placeholder="https://github.com/Sherlock2019/GIT-Dash-IntAIL",
         help="Enter any Git repository URL (GitHub, GitLab, etc.) to analyze. The app will use this repository for all analysis.",
         key="repo_url_input"
     )
@@ -514,7 +515,8 @@ with col2:
             # Clean up the URL
             cleaned_url = user_repo_url.strip()
             if cleaned_url.startswith("git@"):
-                cleaned_url = cleaned_url.replace(":", "/").replace("git@", "https://")
+                # Convert git@github.com:user/repo.git to https://github.com/user/repo
+                cleaned_url = cleaned_url.replace("git@", "https://").replace(".com:", ".com/", 1).replace(".org:", ".org/", 1)
             elif cleaned_url.startswith("git://"):
                 cleaned_url = cleaned_url.replace("git://", "https://")
             if cleaned_url.endswith(".git"):
