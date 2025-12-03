@@ -1,5 +1,5 @@
 import streamlit as st
-import os, glob, subprocess, json, shlex, textwrap
+import os, glob, subprocess, json, shlex, textwrap, time
 from datetime import datetime
 from typing import Any
 import pandas as pd
@@ -544,6 +544,9 @@ if st.session_state.get('trigger_repo_clone', False):
                 st.session_state['cloned_repo_path'] = str(clone_path)
                 st.session_state['trigger_external_scan'] = True
                 st.info(f"📁 Repository cloned to: {clone_path}")
+                st.info("🔄 Refreshing page to start scan...")
+                time.sleep(1)  # Brief pause to show messages
+                st.rerun()
             else:
                 st.error(f"❌ Failed to clone repository: {result.stderr}")
                 st.session_state['cloned_repo_path'] = None
@@ -1440,6 +1443,7 @@ if REPO_SCANNER_AVAILABLE:
     if st.session_state.get('trigger_external_scan', False):
         st.session_state['trigger_external_scan'] = False
         st.session_state['run_repo_scan'] = True
+        st.info("🚀 Auto-starting OpenStack component scan for cloned repository...")
     
     if st.session_state.get('run_repo_scan', False):
         with st.spinner("Scanning repository and analyzing compatibility... This may take a few minutes."):
