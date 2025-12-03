@@ -22,7 +22,7 @@ source "$INTEL/.venv/bin/activate"
 
 echo "📥 Installing dependencies..."
 pip install --upgrade pip -q
-pip install -q streamlit pandas matplotlib seaborn plotly numpy
+pip install -q -r "$INTEL/requirements.txt"
 
 echo "🧠 Generating latest intelligence reports..."
 python3 "$INTEL/drift/detect_drift.py" || true
