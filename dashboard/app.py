@@ -22,11 +22,24 @@ except ImportError:
 sys.path.insert(0, str(Path(__file__).parent.parent))
 # Add dashboard directory to path for local imports
 sys.path.insert(0, str(Path(__file__).parent))
+
+# Debug: Print path info (only in debug mode)
+DEBUG_IMPORTS = os.environ.get('DEBUG_IMPORTS', 'false').lower() == 'true'
+if DEBUG_IMPORTS:
+    print(f"[DEBUG] App file: {Path(__file__).resolve()}")
+    print(f"[DEBUG] Parent.parent: {Path(__file__).parent.parent}")
+    print(f"[DEBUG] Working directory: {os.getcwd()}")
+    print(f"[DEBUG] Python path (first 3): {sys.path[:3]}")
+
 try:
     from version_inventory import VersionInventory
     VERSION_INVENTORY_AVAILABLE = True
-except ImportError:
+    if DEBUG_IMPORTS:
+        print("[DEBUG] ✅ version_inventory imported successfully")
+except ImportError as e:
     VERSION_INVENTORY_AVAILABLE = False
+    if DEBUG_IMPORTS:
+        print(f"[DEBUG] ❌ version_inventory import failed: {e}")
 
 try:
     from bmw_repo_health_gauges import render_repo_health_gauges
@@ -65,8 +78,12 @@ except ImportError:
 try:
     from openstack_repo_scanner import OpenStackRepoScanner
     REPO_SCANNER_AVAILABLE = True
-except ImportError:
+    if DEBUG_IMPORTS:
+        print("[DEBUG] ✅ openstack_repo_scanner imported successfully")
+except ImportError as e:
     REPO_SCANNER_AVAILABLE = False
+    if DEBUG_IMPORTS:
+        print(f"[DEBUG] ❌ openstack_repo_scanner import failed: {e}")
 
 try:
     from openstack_github_version_resolver import OpenStackGitHubVersionResolver
@@ -1209,7 +1226,7 @@ if VERSION_INVENTORY_AVAILABLE:
                 st.exception(e)
                 st.session_state['run_scan'] = False
 else:
-    st.warning("⚠️ Version inventory scanner not available. Ensure version_inventory.py is in the genestack-intelligence directory.")
+    st.warning("⚠️ Version inventory scanner not available. Ensure version_inventory.py is in the project root directory and all dependencies are installed.")
 
 # Display inventory if available
 if inventory_loaded and inv_df is not None and not inv_df.empty:
@@ -1439,7 +1456,7 @@ if REPO_SCANNER_AVAILABLE:
                 st.exception(e)
                 st.session_state['run_repo_scan'] = False
 else:
-    st.warning("⚠️ Repository scanner not available. Ensure openstack_repo_scanner.py is in the genestack-intelligence directory.")
+    st.warning("⚠️ Repository scanner not available. Ensure openstack_repo_scanner.py is in the project root directory and all dependencies are installed.")
 
 # Display recommended stack if available
 if recommended_stack:
