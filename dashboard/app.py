@@ -1385,6 +1385,13 @@ elif not inventory_loaded:
 # ---------------------------------------------------
 st.markdown("## 🔍 OpenStack Repository Component Scanner")
 
+# Show notification if scan just completed
+if st.session_state.get('repo_scan_complete', False):
+    st.session_state['repo_scan_complete'] = False  # Clear flag
+    components_count = st.session_state.get('scan_components_count', 0)
+    checks_count = st.session_state.get('scan_checks_count', 0)
+    st.success(f"🎉 Scan results loaded! Found {components_count} component versions, {checks_count} compatibility checks. Scroll down to view the results.")
+
 # Initialize session state
 if 'run_repo_scan' not in st.session_state:
     st.session_state['run_repo_scan'] = False
@@ -1478,7 +1485,6 @@ if REPO_SCANNER_AVAILABLE:
                         repo_table_df['Comments'] = repo_table_df['Comments'].fillna('').astype(str).replace('nan', '').replace('None', '')
                     repo_scan_loaded = True
                     st.session_state['run_repo_scan'] = False
-                    st.success(f"✅ Scan complete! Found {len(components)} component versions, {len(table)} compatibility checks.")
                     
                     # Auto-save to reports
                     report_dir.mkdir(parents=True, exist_ok=True)
@@ -1488,6 +1494,16 @@ if REPO_SCANNER_AVAILABLE:
                     if recommended_stack_json.exists():
                         with open(recommended_stack_json, 'r') as f:
                             recommended_stack = json.load(f)
+                    
+                    # Store results in session state
+                    st.session_state['repo_scan_complete'] = True
+                    st.session_state['scan_components_count'] = len(components)
+                    st.session_state['scan_checks_count'] = len(table)
+                    
+                    st.success(f"✅ Scan complete! Found {len(components)} component versions, {len(table)} compatibility checks.")
+                    st.info("🔄 Refreshing to display results...")
+                    time.sleep(1)
+                    st.rerun()
             except Exception as e:
                 st.error(f"Error scanning repository: {str(e)}")
                 st.exception(e)
