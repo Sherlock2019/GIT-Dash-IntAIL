@@ -1390,7 +1390,8 @@ if st.session_state.get('repo_scan_complete', False):
     st.session_state['repo_scan_complete'] = False  # Clear flag
     components_count = st.session_state.get('scan_components_count', 0)
     checks_count = st.session_state.get('scan_checks_count', 0)
-    st.success(f"🎉 Scan results loaded! Found {components_count} component versions, {checks_count} compatibility checks. Scroll down to view the results.")
+    st.balloons()  # Celebration animation!
+    st.success(f"🎉 Scan results loaded! Found {components_count} component versions, {checks_count} compatibility checks. **Scroll down to 'Component Compatibility Table' section to view the results.**")
 
 # Initialize session state
 if 'run_repo_scan' not in st.session_state:
@@ -1423,7 +1424,13 @@ if repo_inventory_csv.exists():
             # Convert Review Comment column to string, replacing NaN/None with empty string
             repo_table_df['Review Comment'] = repo_table_df['Review Comment'].fillna('').astype(str).replace('nan', '').replace('None', '')
         repo_scan_loaded = True
-        st.success(f"📄 Loaded existing repository scan: {len(repo_table_df)} components")
+        
+        # Load recommended stack if available
+        if recommended_stack_json.exists():
+            with open(recommended_stack_json, 'r') as f:
+                recommended_stack = json.load(f)
+        
+        st.success(f"📄 Loaded existing repository scan: {len(repo_table_df)} components from {repo_inventory_csv.name}")
     except Exception as e:
         pass
 
