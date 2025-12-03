@@ -478,25 +478,9 @@ def git(cmd):
 
 # Initialize session state for repo URL
 if 'git_repo_url' not in st.session_state:
-    # Try to get from git config first
-    detected_url = git("git config --get remote.origin.url")
-    if not detected_url:
-        detected_url = git("git remote get-url origin")
-    if not detected_url:
-        # Fallback to known repository URL
-        detected_url = "https://github.com/rackerlabs/genestack"
-    
-    # Clean up the URL
-    if detected_url:
-        if detected_url.startswith("git@"):
-            # Convert git@github.com:user/repo.git to https://github.com/user/repo
-            detected_url = detected_url.replace("git@", "https://").replace(".com:", ".com/", 1).replace(".org:", ".org/", 1)
-        elif detected_url.startswith("git://"):
-            detected_url = detected_url.replace("git://", "https://")
-        if detected_url.endswith(".git"):
-            detected_url = detected_url[:-4]
-    
-    st.session_state['git_repo_url'] = detected_url
+    # Default to Genestack repository for analysis
+    # Users can change this to analyze any other repository
+    st.session_state['git_repo_url'] = "https://github.com/rackerlabs/genestack"
 
 # Git Repository URL Input
 st.markdown("### 🔗 Git Repository URL")
@@ -505,8 +489,8 @@ with col1:
     user_repo_url = st.text_input(
         "Enter Git Repository URL to analyze",
         value=st.session_state['git_repo_url'],
-        placeholder="https://github.com/Sherlock2019/GIT-Dash-IntAIL",
-        help="Enter any Git repository URL (GitHub, GitLab, etc.) to analyze. The app will use this repository for all analysis.",
+        placeholder="https://github.com/rackerlabs/genestack",
+        help="Enter any Git repository URL (GitHub, GitLab, etc.) to analyze. The app will scan and analyze the specified repository.",
         key="repo_url_input"
     )
 with col2:
