@@ -14,7 +14,7 @@ You were seeing these error messages in the dashboard:
 The error messages were **misleading**. The actual issues were:
 
 1. **Missing Python dependency**: `seaborn` was not installed
-2. **Incorrect working directory**: The dashboard must be run from the project root (`/home/dzoan/GIT-Dash-IntAIL`)
+2. **Incorrect working directory**: The dashboard must be run from the project root directory
 3. **Outdated error messages**: The messages referenced an old directory name (`genestack-intelligence`) that no longer exists
 
 ## Solution
@@ -22,7 +22,7 @@ The error messages were **misleading**. The actual issues were:
 ### 1. Install Missing Dependencies
 
 ```bash
-cd /home/dzoan/GIT-Dash-IntAIL
+cd /path/to/GIT-Dash-IntAIL
 pip install seaborn
 ```
 
@@ -37,7 +37,7 @@ pip install -r requirements.txt
 **Always start the dashboard from the project root directory:**
 
 ```bash
-cd /home/dzoan/GIT-Dash-IntAIL
+cd /path/to/GIT-Dash-IntAIL
 streamlit run dashboard/app.py
 ```
 
@@ -46,7 +46,7 @@ streamlit run dashboard/app.py
 We've created a helper script that ensures everything is set up correctly:
 
 ```bash
-cd /home/dzoan/GIT-Dash-IntAIL
+cd /path/to/GIT-Dash-IntAIL
 ./start_dashboard.sh
 ```
 
@@ -55,7 +55,7 @@ cd /home/dzoan/GIT-Dash-IntAIL
 Before starting the dashboard, run the diagnostic script to verify everything is working:
 
 ```bash
-cd /home/dzoan/GIT-Dash-IntAIL
+cd /path/to/GIT-Dash-IntAIL
 python3 check_dashboard_setup.py
 ```
 
@@ -69,7 +69,7 @@ This will check:
 The dashboard expects these files in the **project root** directory:
 
 ```
-/home/dzoan/GIT-Dash-IntAIL/
+GIT-Dash-IntAIL/
 ├── version_inventory.py              ✅ (Component version scanner)
 ├── openstack_repo_scanner.py         ✅ (OpenStack repository scanner)
 ├── openstack_compatibility.py        ✅ (Compatibility analyzer)
@@ -84,7 +84,7 @@ The dashboard expects these files in the **project root** directory:
 If you still see errors, enable debug mode:
 
 ```bash
-cd /home/dzoan/GIT-Dash-IntAIL
+cd /path/to/GIT-Dash-IntAIL
 DEBUG_IMPORTS=true streamlit run dashboard/app.py
 ```
 
@@ -99,7 +99,7 @@ This will print diagnostic information about:
 
 **Solution**: Make sure you're in the project root directory:
 ```bash
-cd /home/dzoan/GIT-Dash-IntAIL
+cd /path/to/GIT-Dash-IntAIL
 ```
 
 ### Issue: "seaborn not installed"
@@ -130,7 +130,7 @@ Or restart the dashboard with `Ctrl+C` and start again.
 
 ```bash
 # 1. Navigate to project directory
-cd /home/dzoan/GIT-Dash-IntAIL
+cd /path/to/GIT-Dash-IntAIL
 
 # 2. Verify setup (optional but recommended)
 python3 check_dashboard_setup.py

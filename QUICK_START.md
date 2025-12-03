@@ -3,7 +3,7 @@
 ## TL;DR - Start the Dashboard
 
 ```bash
-cd /home/dzoan/GIT-Dash-IntAIL
+cd /path/to/GIT-Dash-IntAIL
 ./start_dashboard.sh
 ```
 
@@ -36,7 +36,7 @@ You saw these warnings:
 ## Verify Setup
 
 ```bash
-cd /home/dzoan/GIT-Dash-IntAIL
+cd /path/to/GIT-Dash-IntAIL
 python3 check_dashboard_setup.py
 ```
 
@@ -45,7 +45,7 @@ Should show: **✅ ALL CHECKS PASSED!**
 ## Start Dashboard
 
 ```bash
-cd /home/dzoan/GIT-Dash-IntAIL
+cd /path/to/GIT-Dash-IntAIL
 ./start_dashboard.sh
 ```
 
@@ -55,8 +55,8 @@ The warnings should be gone! 🎉
 
 1. Make sure you're in the right directory:
    ```bash
-   cd /home/dzoan/GIT-Dash-IntAIL
-   pwd  # Should show: /home/dzoan/GIT-Dash-IntAIL
+   cd /path/to/GIT-Dash-IntAIL
+   pwd  # Should show: /path/to/GIT-Dash-IntAIL
    ```
 
 2. Run diagnostics:

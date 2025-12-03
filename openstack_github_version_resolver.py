@@ -56,7 +56,10 @@ COMPONENT_REPOS = {
 }
 
 class OpenStackGitHubVersionResolver:
-    def __init__(self, repo_path: str = "/root/genestack", github_token: Optional[str] = None):
+    def __init__(self, repo_path: str = None, github_token: Optional[str] = None):
+        # Default to current working directory if not specified
+        if repo_path is None:
+            repo_path = os.getcwd()
         self.repo_path = Path(repo_path)
         self.github_token = github_token or os.getenv('GITHUB_TOKEN')
         self.session = requests.Session()
@@ -470,16 +473,21 @@ if __name__ == "__main__":
     from openstack_repo_scanner import OpenStackRepoScanner
     
     parser = argparse.ArgumentParser(description="Resolve OpenStack versions from GitHub")
-    parser.add_argument("--repo-path", default="/root/genestack", help="Path to repository")
+    parser.add_argument("--repo-path", default=None, help="Path to repository (default: current directory)")
     parser.add_argument("--github-token", help="GitHub token for API (optional, not required - public API works fine)")
     parser.add_argument("--output-dir", help="Output directory (default: reports/YYYY-MM-DD)")
     parser.add_argument("--inventory-file", help="Path to Component Inventory CSV file (optional)")
     args = parser.parse_args()
     
-    repo_path = Path(args.repo_path).resolve()
-    if not repo_path.exists():
-        script_dir = Path(__file__).parent.parent
-        repo_path = script_dir.resolve()
+    # Determine repo path
+    if args.repo_path:
+        repo_path = Path(args.repo_path).resolve()
+        if not repo_path.exists():
+            print(f"Error: Specified repo path does not exist: {args.repo_path}")
+            sys.exit(1)
+    else:
+        # Default to current working directory
+        repo_path = Path.cwd().resolve()
     
     # Load Component Inventory Table
     inventory_table = []

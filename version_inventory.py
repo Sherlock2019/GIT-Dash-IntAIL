@@ -24,7 +24,10 @@ except ImportError:
     print("Warning: openstack_version_resolver not available. OpenStack version resolution will be skipped.")
 
 class VersionInventory:
-    def __init__(self, repo_path: str = "/root/genestack"):
+    def __init__(self, repo_path: str = None):
+        # Default to current working directory if not specified
+        if repo_path is None:
+            repo_path = os.getcwd()
         self.repo_path = Path(repo_path)
         self.inventory = []
         self.version_cache = {}
@@ -698,16 +701,19 @@ if __name__ == "__main__":
     import argparse
     
     parser = argparse.ArgumentParser(description="Scan Genestack repository for component versions")
-    parser.add_argument("--repo-path", default="/root/genestack", help="Path to Genestack repository")
+    parser.add_argument("--repo-path", default=None, help="Path to Genestack repository (default: current directory)")
     parser.add_argument("--output-dir", help="Output directory for reports (default: reports/YYYY-MM-DD)")
     args = parser.parse_args()
     
     # Determine repo path
-    repo_path = Path(args.repo_path).resolve()
-    if not repo_path.exists():
-        # Try relative to script location
-        script_dir = Path(__file__).parent.parent
-        repo_path = script_dir.resolve()
+    if args.repo_path:
+        repo_path = Path(args.repo_path).resolve()
+        if not repo_path.exists():
+            print(f"Error: Specified repo path does not exist: {args.repo_path}")
+            sys.exit(1)
+    else:
+        # Default to current working directory
+        repo_path = Path.cwd().resolve()
     
     scanner = VersionInventory(repo_path=str(repo_path))
     inventory = scanner.scan_all()

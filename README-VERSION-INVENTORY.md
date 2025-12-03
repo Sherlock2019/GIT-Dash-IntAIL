@@ -5,18 +5,16 @@
 ### Generate Inventory Report
 
 ```bash
-# Using the convenience script
-/opt/genestack/bin/generate-version-inventory.sh
-
-# Or directly with Python
-python3 /opt/genestack/genestack-intelligence/version_inventory.py
+# Run from the project directory
+cd /path/to/GIT-Dash-IntAIL
+python3 version_inventory.py
 ```
 
 ### View in Dashboard
 
 1. Start the Streamlit dashboard:
    ```bash
-   cd /opt/genestack/genestack-intelligence
+   cd /path/to/GIT-Dash-IntAIL
    streamlit run dashboard/app.py
    ```
 
@@ -151,8 +149,8 @@ Add to your GitHub Actions workflow:
 Run weekly to track version drift:
 
 ```bash
-# Add to crontab
-0 0 * * 0 cd /opt/genestack && /opt/genestack/bin/generate-version-inventory.sh
+# Add to crontab (update path to your installation)
+0 0 * * 0 cd /path/to/GIT-Dash-IntAIL && python3 version_inventory.py
 ```
 
 ## Extending the Scanner

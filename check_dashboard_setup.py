@@ -42,7 +42,7 @@ def check_setup():
     if not all_files_present:
         print("❌ ERROR: Some required files are missing!")
         print("   Make sure you're running this from the project root directory.")
-        print(f"   Expected location: /home/dzoan/GIT-Dash-IntAIL")
+        print(f"   Current location: {cwd}")
         return False
     
     # Simulate the path setup that app.py does
@@ -129,7 +129,7 @@ def check_setup():
         print("  ./start_dashboard.sh")
         print()
         print("Or manually with:")
-        print("  cd /home/dzoan/GIT-Dash-IntAIL")
+        print(f"  cd {cwd}")
         print("  streamlit run dashboard/app.py")
         return True
     else:

@@ -8,11 +8,14 @@ Scans your Git repository (NO CLI required) to find ALL OpenStack component vers
 
 ### Command Line
 ```bash
+# Run from the project directory
+cd /path/to/GIT-Dash-IntAIL
+
 # Basic scan
-/opt/genestack/bin/scan-openstack-repo.sh
+python3 openstack_repo_scanner.py
 
 # With web scraping
-/opt/genestack/bin/scan-openstack-repo.sh --scrape
+python3 openstack_repo_scanner.py --scrape
 ```
 
 ### Dashboard
@@ -83,7 +86,9 @@ Add to CI/CD to check compatibility on every PR:
 
 ```yaml
 - name: Check OpenStack Compatibility
-  run: /opt/genestack/bin/scan-openstack-repo.sh
+  run: |
+    cd /path/to/GIT-Dash-IntAIL
+    python3 openstack_repo_scanner.py
 ```
 
 Full documentation: [docs/openstack-repo-scanner.md](../docs/openstack-repo-scanner.md)

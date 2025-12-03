@@ -39,6 +39,9 @@ echo "  ▶ http://localhost:$PORT"
 echo "  ▶ http://$SERVER_IP:$PORT"
 echo ""
 
+# Change to project root directory before running streamlit
+cd "$INTEL"
+
 streamlit run "$INTEL/dashboard/app.py" \
     --server.port=$PORT \
     --server.address=0.0.0.0
