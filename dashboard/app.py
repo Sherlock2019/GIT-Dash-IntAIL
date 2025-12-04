@@ -97,8 +97,8 @@ GITHUB_GREEN_PALETTE = ["#ebedf0", "#c6e48b", "#7bc96f", "#239a3b", "#196127"]
 # Streamlit Page Config
 # ---------------------------------------------------
 st.set_page_config(
-    # page_title="Git-Dash-IntAIL",
-    page_title="Genestack-dash-INTAIL",
+    # page_title="Git-Dash-InteL",
+    page_title="Git-dash-INTEL",
     layout="wide",
     page_icon="🧬"
 )
@@ -447,9 +447,8 @@ st.markdown(
 col_title, col_theme = st.columns([4, 1])
 with col_title:
     # st.title("🧬 Git-Dash-IntAIL")
-    st.title("🧬 Genestack-dash-INTAIL")
+    st.title("🧬 Git-dash-intel")
     st.markdown("### Real-Time Repository Intelligence • Contributors • PR Insights • Drift Detection")
-    st.markdown("_Made for all the Anonymous Engineer heroes out there fixing and building stuff for others — by Dzoannguyentran@gmail.com_")
 with col_theme:
     st.markdown("<br>", unsafe_allow_html=True)  # Spacing
     if THEME_MANAGER_AVAILABLE:
