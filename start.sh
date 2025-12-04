@@ -120,13 +120,19 @@ echo "   2. Click '🔍 Scan This Repo'"
 echo "   3. Wait for cloning to complete"
 echo "   4. View comprehensive analytics!"
 echo ""
-echo "🛑 To stop the dashboard: Press Ctrl+C"
+echo "🛑 To stop the dashboard: use 'pkill -f \"streamlit run dashboard/app.py\"' or kill the PID shown below"
 echo "==========================================================🚀"
 echo ""
 
-# Run streamlit from the project root with relative path
-streamlit run dashboard/app.py \
+# Run streamlit from the project root with relative path (background)
+LOG_FILE="$SCRIPT_DIR/streamlit.log"
+echo "🗒️  Logging to $LOG_FILE"
+nohup streamlit run dashboard/app.py \
     --server.port=$PORT \
-    --server.address=$SERVER_IP
+    --server.address=$SERVER_IP \
+    >> "$LOG_FILE" 2>&1 &
 
+APP_PID=$!
+echo "✅ Dashboard started in background (PID: $APP_PID)"
+echo "📄 Tail logs with: tail -f $LOG_FILE"
 echo "==============================================================="

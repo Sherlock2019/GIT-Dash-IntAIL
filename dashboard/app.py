@@ -1,5 +1,8 @@
 import streamlit as st
 import os, glob, subprocess, json, shlex, textwrap, time
+import hashlib
+import re
+import shutil
 from datetime import datetime
 from typing import Any
 import pandas as pd
@@ -92,6 +95,13 @@ except ImportError:
     GITHUB_RESOLVER_AVAILABLE = False
 
 GITHUB_GREEN_PALETTE = ["#ebedf0", "#c6e48b", "#7bc96f", "#239a3b", "#196127"]
+
+DEFAULT_REPO_URL = "https://github.com/rackerlabs/genestack"
+SAVED_REPO_HISTORY_FILE = Path(__file__).parent / "saved_repos.json"
+CUSTOM_REPO_OPTION_LABEL = "➕ Add a new repository URL"
+REPO_CACHE_DIR = Path("temp_repos")
+REPO_CACHE_METADATA_FILE = REPO_CACHE_DIR / "cache_index.json"
+REPO_CACHE_LIMIT = 9
 
 # ---------------------------------------------------
 # Streamlit Page Config
@@ -501,6 +511,129 @@ def clean_repo_url(url: str) -> str:
         cleaned_url = cleaned_url[:-4]
     return cleaned_url
 
+def _ensure_repo_cache_dir() -> None:
+    """Ensure the directory holding cached clones exists."""
+    REPO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+def _load_repo_cache_index() -> list[dict]:
+    """Read cache metadata and keep entries whose paths still exist."""
+    _ensure_repo_cache_dir()
+    if not REPO_CACHE_METADATA_FILE.exists():
+        return []
+    try:
+        with open(REPO_CACHE_METADATA_FILE, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception as exc:
+        if DEBUG_IMPORTS:
+            print(f"[DEBUG] Failed to read cache index: {exc}")
+        return []
+    valid_entries: list[dict] = []
+    if isinstance(data, list):
+        for entry in data:
+            if not isinstance(entry, dict):
+                continue
+            url = entry.get("url")
+            path_str = entry.get("path")
+            if not url or not path_str:
+                continue
+            path = Path(path_str)
+            if path.exists():
+                valid_entries.append(entry)
+    return valid_entries
+
+def _save_repo_cache_index(entries: list[dict]) -> None:
+    """Persist trimmed cache metadata (keeps most recent entries only)."""
+    _ensure_repo_cache_dir()
+    try:
+        with open(REPO_CACHE_METADATA_FILE, "w", encoding="utf-8") as fh:
+            json.dump(entries[:REPO_CACHE_LIMIT], fh, indent=2)
+    except Exception as exc:
+        if DEBUG_IMPORTS:
+            print(f"[DEBUG] Failed to write cache index: {exc}")
+
+def _prune_cache_entries(entries: list[dict]) -> list[dict]:
+    """Keep entries whose folders still exist and remove any extras beyond the limit."""
+    valid_entries: list[dict] = []
+    for entry in entries:
+        path_str = entry.get("path", "")
+        if not path_str:
+            continue
+        path = Path(path_str)
+        if path.exists():
+            valid_entries.append(entry)
+    expired = valid_entries[REPO_CACHE_LIMIT:]
+    for entry in expired:
+        extra_path = Path(entry["path"])
+        try:
+            shutil.rmtree(extra_path, ignore_errors=True)
+        except Exception:
+            pass
+    return valid_entries[:REPO_CACHE_LIMIT]
+
+def _cache_folder_for_url(repo_url: str) -> Path:
+    """Compute a deterministic folder name for a repository URL in the cache."""
+    normalized = clean_repo_url(repo_url)
+    repo_base = normalized.rstrip("/").split("/")[-1] or "repo"
+    repo_base = re.sub(r"[^A-Za-z0-9_.-]", "_", repo_base)
+    digest = hashlib.sha1(normalized.encode()).hexdigest()[:8]
+    return REPO_CACHE_DIR / f"{repo_base}_{digest}"
+
+def record_repo_clone(repo_url: str, repo_path: Path) -> None:
+    """Track a clone in the cache and trim older entries."""
+    normalized = clean_repo_url(repo_url)
+    entries = [entry for entry in _load_repo_cache_index() if entry.get("url") != normalized]
+    new_entry = {
+        "url": normalized,
+        "path": str(repo_path.resolve()),
+        "last_used": datetime.utcnow().isoformat(),
+    }
+    entries.insert(0, new_entry)
+    entries = _prune_cache_entries(entries)
+    _save_repo_cache_index(entries)
+
+def get_cached_repo_path(repo_url: str) -> Path | None:
+    """Return a cached clone path if it exists and refresh metadata ordering."""
+    normalized = clean_repo_url(repo_url)
+    for entry in _load_repo_cache_index():
+        if entry.get("url") == normalized:
+            path = Path(entry.get("path", ""))
+            if path.exists():
+                record_repo_clone(normalized, path)
+                return path
+    return None
+
+def load_saved_repo_history() -> list[str]:
+    """Load persisted repositories from disk, returning the most recent list found."""
+    try:
+        if not SAVED_REPO_HISTORY_FILE.exists():
+            return []
+        with open(SAVED_REPO_HISTORY_FILE, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, list):
+            cleaned = [str(entry).strip() for entry in data if str(entry).strip()]
+            return list(dict.fromkeys(cleaned))
+    except Exception as exc:
+        if DEBUG_IMPORTS:
+            print(f"[DEBUG] Failed to load saved repos: {exc}")
+    return []
+
+def save_saved_repo_history(history: list[str]) -> None:
+    """Persist repository history to disk in a normalized JSON list."""
+    sanitized: list[str] = []
+    for entry in history:
+        if not entry:
+            continue
+        normalized = clean_repo_url(entry)
+        if normalized and normalized not in sanitized:
+            sanitized.append(normalized)
+    try:
+        SAVED_REPO_HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with open(SAVED_REPO_HISTORY_FILE, "w", encoding="utf-8") as fh:
+            json.dump(sanitized, fh, indent=2)
+    except Exception as exc:
+        if DEBUG_IMPORTS:
+            print(f"[DEBUG] Failed to save repo history: {exc}")
+
 def discover_related_repos(repo_path: str | None) -> pd.DataFrame:
     """Heuristically find repos linked to this repo (remotes, submodules)."""
     related = []
@@ -582,12 +715,15 @@ def discover_related_repos(repo_path: str | None) -> pd.DataFrame:
     return pd.DataFrame(unique_rows, columns=["Name", "Type", "Source"])
 
 # Initialize session state for repo URL
+persistent_history = load_saved_repo_history()
+if not persistent_history:
+    persistent_history = [DEFAULT_REPO_URL]
+    save_saved_repo_history(persistent_history)
+
 if 'git_repo_url' not in st.session_state:
-    # Default to Genestack repository for analysis
-    # Users can change this to analyze any other repository
-    st.session_state['git_repo_url'] = "https://github.com/rackerlabs/genestack"
+    st.session_state['git_repo_url'] = persistent_history[0]
 if 'repo_history' not in st.session_state:
-    st.session_state['repo_history'] = [st.session_state['git_repo_url']]
+    st.session_state['repo_history'] = persistent_history
 
 # Initialize active repo path (the repo currently being analyzed)
 if 'active_repo_path' not in st.session_state:
@@ -603,36 +739,55 @@ if ANALYZE_REPO_PATH:
 else:
     st.sidebar.info("🔍 Active Repo: Dashboard (current dir)")
 
+def _build_repo_dropdown_options():
+    history = st.session_state.get("repo_history", [])
+    saved_repos = list(dict.fromkeys(history))  # preserve order, ensure unique
+    active_repo = st.session_state.get('git_repo_url', '')
+    if active_repo and active_repo not in saved_repos:
+        saved_repos.insert(0, active_repo)
+    if not saved_repos:
+        saved_repos = [DEFAULT_REPO_URL]
+    return saved_repos + [CUSTOM_REPO_OPTION_LABEL]
+
 # Git Repository URL Input
 st.markdown("### 🔗 Git Repository URL")
 col1, col2, col3 = st.columns([3, 1, 1])
 
 with col1:
-    saved_repos = list(dict.fromkeys(st.session_state.get("repo_history", [])))  # preserve order, ensure unique
-    if st.session_state['git_repo_url'] not in saved_repos:
-        saved_repos.insert(0, st.session_state['git_repo_url'])
-    selected_repo_url = st.selectbox(
-        "Saved repositories",
-        options=saved_repos,
-        index=0,
-        help="Previously scanned repositories are kept here for quick selection."
+    dropdown_options = _build_repo_dropdown_options()
+    current_repo = st.session_state.get('git_repo_url', "")
+    default_index = dropdown_options.index(current_repo) if current_repo in dropdown_options else 0
+    selected_repo_option = st.selectbox(
+        "Add a new repository URL",
+        options=dropdown_options,
+        index=default_index,
+        help="Choose a saved repository or pick the custom entry to add a new URL."
     )
-    new_repo_url = st.text_input(
-        "Add a new repository URL (optional)",
-        value="",
-        placeholder="https://github.com/owner/repo",
-        help="Enter any Git repository URL (GitHub, GitLab, etc.) to analyze. Leave blank to reuse the selected saved repo."
-    )
+    custom_repo_url = ""
+    if selected_repo_option == CUSTOM_REPO_OPTION_LABEL:
+        custom_repo_url = st.text_input(
+            "Custom repository URL",
+            value="",
+            placeholder="https://github.com/owner/repo",
+            help="Enter a Git repository URL (GitHub, GitLab, etc.) to analyze.",
+            key="custom_repo_input"
+        )
 with col2:
     if st.button("🔍 Scan This Repo", type="primary"):
-        target_url = new_repo_url or selected_repo_url
-        if target_url:
+        if selected_repo_option == CUSTOM_REPO_OPTION_LABEL:
+            target_url = (custom_repo_url or "").strip()
+        else:
+            target_url = selected_repo_option
+        if not target_url:
+            st.warning("Please provide a repository URL to scan.")
+        else:
             cleaned_url = clean_repo_url(target_url)
             st.session_state['git_repo_url'] = cleaned_url
             # Update history (most recent first)
             history = st.session_state.get('repo_history', [])
             history = [cleaned_url] + [u for u in history if u != cleaned_url]
             st.session_state['repo_history'] = history
+            save_saved_repo_history(history)
             st.session_state['trigger_repo_clone'] = True
             st.success(f"✅ Repository set to: {cleaned_url}")
             st.rerun()
@@ -655,40 +810,43 @@ if st.session_state.get('trigger_repo_clone', False):
     
     with st.spinner(f"🔄 Cloning repository: {current_repo_url}"):
         try:
-            # Create temp directory for cloned repos
-            temp_repos_dir = Path("temp_repos")
-            temp_repos_dir.mkdir(exist_ok=True)
-            
-            # Extract repo name from URL
-            repo_name = current_repo_url.rstrip('/').split('/')[-1]
-            clone_path = temp_repos_dir / repo_name
-            
-            # Remove existing clone if present
-            if clone_path.exists():
-                import shutil
-                shutil.rmtree(clone_path)
-            
-            # Clone the repository
-            clone_cmd = f"git clone --depth 1 {current_repo_url} {clone_path}"
-            result = subprocess.run(clone_cmd, shell=True, capture_output=True, text=True, timeout=300)
-            
-            if result.returncode == 0:
-                st.success(f"✅ Repository cloned successfully!")
-                st.session_state['cloned_repo_path'] = str(clone_path)
-                st.session_state['active_repo_path'] = str(clone_path)  # Set as active repo for analysis
+            cleaned_url = clean_repo_url(current_repo_url)
+            repo_ready_path: Path | None = None
+            reused_cache = False
+
+            cached_path = get_cached_repo_path(cleaned_url)
+            if cached_path:
+                repo_ready_path = cached_path
+                reused_cache = True
+            else:
+                clone_path = _cache_folder_for_url(cleaned_url)
+                _ensure_repo_cache_dir()
+                if clone_path.exists():
+                    shutil.rmtree(clone_path)
+                clone_cmd = f"git clone --depth 1 {shlex.quote(cleaned_url)} {shlex.quote(str(clone_path))}"
+                result = subprocess.run(clone_cmd, shell=True, capture_output=True, text=True, timeout=300)
+                if result.returncode == 0:
+                    record_repo_clone(cleaned_url, clone_path)
+                    repo_ready_path = clone_path
+                else:
+                    st.error(f"❌ Failed to clone repository: {result.stderr}")
+                    st.session_state['cloned_repo_path'] = None
+
+            if repo_ready_path:
+                message = "✅ Reusing cached clone!" if reused_cache else "✅ Repository cloned successfully!"
+                st.success(message)
+                st.session_state['cloned_repo_path'] = str(repo_ready_path)
+                st.session_state['active_repo_path'] = str(repo_ready_path)  # Set as active repo for analysis
                 st.session_state['trigger_external_scan'] = True
                 
                 # Clear old cached scan results for this repo
                 st.session_state['repo_scan_complete'] = False
                 st.session_state['clear_old_reports'] = True
                 
-                st.info(f"📁 Repository cloned to: {clone_path}")
+                st.info(f"📁 Repository ready at: {repo_ready_path}")
                 st.info("🔄 Refreshing page to start scan...")
                 time.sleep(1)  # Brief pause to show messages
                 st.rerun()
-            else:
-                st.error(f"❌ Failed to clone repository: {result.stderr}")
-                st.session_state['cloned_repo_path'] = None
         except subprocess.TimeoutExpired:
             st.error("❌ Clone operation timed out (>5 minutes)")
         except Exception as e:
