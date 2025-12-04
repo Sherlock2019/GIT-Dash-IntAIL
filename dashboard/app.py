@@ -449,6 +449,7 @@ with col_title:
     # st.title("🧬 Git-Dash-IntAIL")
     st.title("🧬 Genestack-dash-INTAIL")
     st.markdown("### Real-Time Repository Intelligence • Contributors • PR Insights • Drift Detection")
+    st.markdown("_Made for all the Anonymous Engineer heroes out there fixing and building stuff for others — by Dzoannguyentran@gmail.com_")
 with col_theme:
     st.markdown("<br>", unsafe_allow_html=True)  # Spacing
     if THEME_MANAGER_AVAILABLE:
@@ -490,11 +491,61 @@ def git(cmd, repo_path=None):
     except:
         return ""
 
+def clean_repo_url(url: str) -> str:
+    """Normalize git URLs to https form and strip .git suffix."""
+    cleaned_url = url.strip()
+    if cleaned_url.startswith("git@"):
+        cleaned_url = cleaned_url.replace("git@", "https://").replace(".com:", ".com/", 1).replace(".org:", ".org/", 1)
+    elif cleaned_url.startswith("git://"):
+        cleaned_url = cleaned_url.replace("git://", "https://")
+    if cleaned_url.endswith(".git"):
+        cleaned_url = cleaned_url[:-4]
+    return cleaned_url
+
+def discover_related_repos(repo_path: str | None) -> pd.DataFrame:
+    """Heuristically find repos linked to this repo (remotes, submodules)."""
+    related = []
+    if not repo_path:
+        return pd.DataFrame(columns=["Name", "Type", "Source"])
+
+    # Remotes
+    remotes_raw = git("git remote -v", repo_path)
+    seen_urls = set()
+    for line in remotes_raw.split("\n"):
+        parts = line.split()
+        if len(parts) >= 2:
+            name, url = parts[0], clean_repo_url(parts[1])
+            if url not in seen_urls:
+                seen_urls.add(url)
+                related.append({"Name": Path(url).stem or url, "Type": f"Remote ({name})", "Source": url})
+
+    # Submodules
+    submods_raw = git("git config --file .gitmodules --get-regexp submodule.*.url", repo_path)
+    for line in submods_raw.split("\n"):
+        parts = line.split()
+        if len(parts) == 2:
+            _, url = parts
+            url = clean_repo_url(url)
+            related.append({"Name": Path(url).stem or url, "Type": "Submodule", "Source": url})
+
+    # Ensure unique
+    unique_rows = []
+    seen = set()
+    for row in related:
+        key = (row["Name"], row["Type"], row["Source"])
+        if key not in seen:
+            seen.add(key)
+            unique_rows.append(row)
+
+    return pd.DataFrame(unique_rows, columns=["Name", "Type", "Source"])
+
 # Initialize session state for repo URL
 if 'git_repo_url' not in st.session_state:
     # Default to Genestack repository for analysis
     # Users can change this to analyze any other repository
     st.session_state['git_repo_url'] = "https://github.com/rackerlabs/genestack"
+if 'repo_history' not in st.session_state:
+    st.session_state['repo_history'] = [st.session_state['git_repo_url']]
 
 # Initialize active repo path (the repo currently being analyzed)
 if 'active_repo_path' not in st.session_state:
@@ -513,28 +564,33 @@ else:
 # Git Repository URL Input
 st.markdown("### 🔗 Git Repository URL")
 col1, col2, col3 = st.columns([3, 1, 1])
+
 with col1:
-    user_repo_url = st.text_input(
-        "Enter Git Repository URL to analyze",
-        value=st.session_state['git_repo_url'],
-        placeholder="https://github.com/rackerlabs/genestack",
-        help="Enter any Git repository URL (GitHub, GitLab, etc.) to analyze. The app will scan and analyze the specified repository.",
-        key="repo_url_input"
+    saved_repos = list(dict.fromkeys(st.session_state.get("repo_history", [])))  # preserve order, ensure unique
+    if st.session_state['git_repo_url'] not in saved_repos:
+        saved_repos.insert(0, st.session_state['git_repo_url'])
+    selected_repo_url = st.selectbox(
+        "Saved repositories",
+        options=saved_repos,
+        index=0,
+        help="Previously scanned repositories are kept here for quick selection."
+    )
+    new_repo_url = st.text_input(
+        "Add a new repository URL (optional)",
+        value="",
+        placeholder="https://github.com/owner/repo",
+        help="Enter any Git repository URL (GitHub, GitLab, etc.) to analyze. Leave blank to reuse the selected saved repo."
     )
 with col2:
     if st.button("🔍 Scan This Repo", type="primary"):
-        if user_repo_url:
-            # Clean up the URL
-            cleaned_url = user_repo_url.strip()
-            if cleaned_url.startswith("git@"):
-                # Convert git@github.com:user/repo.git to https://github.com/user/repo
-                cleaned_url = cleaned_url.replace("git@", "https://").replace(".com:", ".com/", 1).replace(".org:", ".org/", 1)
-            elif cleaned_url.startswith("git://"):
-                cleaned_url = cleaned_url.replace("git://", "https://")
-            if cleaned_url.endswith(".git"):
-                cleaned_url = cleaned_url[:-4]
-            
+        target_url = new_repo_url or selected_repo_url
+        if target_url:
+            cleaned_url = clean_repo_url(target_url)
             st.session_state['git_repo_url'] = cleaned_url
+            # Update history (most recent first)
+            history = st.session_state.get('repo_history', [])
+            history = [cleaned_url] + [u for u in history if u != cleaned_url]
+            st.session_state['repo_history'] = history
             st.session_state['trigger_repo_clone'] = True
             st.success(f"✅ Repository set to: {cleaned_url}")
             st.rerun()
@@ -920,101 +976,52 @@ st.pyplot(fig)
 st.markdown("### 🏆 Top Contributors Recognition")
 st.markdown("#### 🙏 **Thank You for Your Outstanding Contributions!**")
 
-if not contrib_df.empty and len(contrib_df) >= 3:
+if not contrib_df.empty:
     top_3_contributors = contrib_df.head(3)
     
-    # Create medals display
-    medal_col1, medal_col2, medal_col3 = st.columns(3)
+    # Create medals display (works even if fewer than 3 contributors)
+    medal_cols = st.columns(3)
+    medal_styles = [
+        {"label": "GOLD", "emoji": "🥇", "gradient": "#FFD700 0%, #FFA500 100%", "color": "#FFD700"},
+        {"label": "SILVER", "emoji": "🥈", "gradient": "#C0C0C0 0%, #808080 100%", "color": "#C0C0C0"},
+        {"label": "BRONZE", "emoji": "🥉", "gradient": "#CD7F32 0%, #8B4513 100%", "color": "#CD7F32"},
+    ]
     
-    with medal_col1:
-        # Gold Medal - 1st Place
-        contributor_1 = top_3_contributors.iloc[0]
-        st.markdown(f"<div style='text-align: center; padding: 20px; background: linear-gradient(135deg, #FFD700 0%, #FFA500 100%); border-radius: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);'>", unsafe_allow_html=True)
-        st.markdown(f"## 🥇 **GOLD MEDAL**")
-        st.markdown(f"### **{contributor_1['Contributor']}**")
-        st.markdown(f"#### **{contributor_1['Commits']:,} commits**")
-        st.markdown(f"</div>", unsafe_allow_html=True)
-        if PLOTLY_AVAILABLE:
-            fig_gold = go.Figure(go.Indicator(
-                mode = "number+gauge",
-                value = contributor_1['Commits'],
-                domain = {'x': [0, 1], 'y': [0, 1]},
-                title = {'text': "Total Commits", 'font': {'size': 18, 'color': '#FFD700'}},
-                number = {'font': {'size': 60, 'color': '#FFD700', 'family': 'Arial Black'}},
-                gauge = {
-                    'axis': {'range': [None, contrib_df['Commits'].max() * 1.2], 'tickcolor': '#FFD700'},
-                    'bar': {'color': "#FFD700", 'thickness': 0.4},
-                    'bgcolor': "white",
-                    'borderwidth': 3,
-                    'bordercolor': "#FFD700",
-                    'steps': [
-                        {'range': [0, contrib_df['Commits'].max() * 0.5], 'color': "#f0f0f0"},
-                        {'range': [contrib_df['Commits'].max() * 0.5, contrib_df['Commits'].max()], 'color': "#d0d0d0"}
-                    ]
-                }
-            ))
-            fig_gold.update_layout(height=250, margin=dict(l=10, r=10, t=50, b=10), paper_bgcolor="rgba(0,0,0,0)")
-            st.plotly_chart(fig_gold, use_container_width=True)
-    
-    with medal_col2:
-        # Silver Medal - 2nd Place
-        contributor_2 = top_3_contributors.iloc[1]
-        st.markdown(f"<div style='text-align: center; padding: 20px; background: linear-gradient(135deg, #C0C0C0 0%, #808080 100%); border-radius: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);'>", unsafe_allow_html=True)
-        st.markdown(f"## 🥈 **SILVER MEDAL**")
-        st.markdown(f"### **{contributor_2['Contributor']}**")
-        st.markdown(f"#### **{contributor_2['Commits']:,} commits**")
-        st.markdown(f"</div>", unsafe_allow_html=True)
-        if PLOTLY_AVAILABLE:
-            fig_silver = go.Figure(go.Indicator(
-                mode = "number+gauge",
-                value = contributor_2['Commits'],
-                domain = {'x': [0, 1], 'y': [0, 1]},
-                title = {'text': "Total Commits", 'font': {'size': 18, 'color': '#C0C0C0'}},
-                number = {'font': {'size': 60, 'color': '#C0C0C0', 'family': 'Arial Black'}},
-                gauge = {
-                    'axis': {'range': [None, contrib_df['Commits'].max() * 1.2], 'tickcolor': '#C0C0C0'},
-                    'bar': {'color': "#C0C0C0", 'thickness': 0.4},
-                    'bgcolor': "white",
-                    'borderwidth': 3,
-                    'bordercolor': "#C0C0C0",
-                    'steps': [
-                        {'range': [0, contrib_df['Commits'].max() * 0.5], 'color': "#f0f0f0"},
-                        {'range': [contrib_df['Commits'].max() * 0.5, contrib_df['Commits'].max()], 'color': "#d0d0d0"}
-                    ]
-                }
-            ))
-            fig_silver.update_layout(height=250, margin=dict(l=10, r=10, t=50, b=10), paper_bgcolor="rgba(0,0,0,0)")
-            st.plotly_chart(fig_silver, use_container_width=True)
-    
-    with medal_col3:
-        # Bronze Medal - 3rd Place
-        contributor_3 = top_3_contributors.iloc[2]
-        st.markdown(f"<div style='text-align: center; padding: 20px; background: linear-gradient(135deg, #CD7F32 0%, #8B4513 100%); border-radius: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);'>", unsafe_allow_html=True)
-        st.markdown(f"## 🥉 **BRONZE MEDAL**")
-        st.markdown(f"### **{contributor_3['Contributor']}**")
-        st.markdown(f"#### **{contributor_3['Commits']:,} commits**")
-        st.markdown(f"</div>", unsafe_allow_html=True)
-        if PLOTLY_AVAILABLE:
-            fig_bronze = go.Figure(go.Indicator(
-                mode = "number+gauge",
-                value = contributor_3['Commits'],
-                domain = {'x': [0, 1], 'y': [0, 1]},
-                title = {'text': "Total Commits", 'font': {'size': 18, 'color': '#CD7F32'}},
-                number = {'font': {'size': 60, 'color': '#CD7F32', 'family': 'Arial Black'}},
-                gauge = {
-                    'axis': {'range': [None, contrib_df['Commits'].max() * 1.2], 'tickcolor': '#CD7F32'},
-                    'bar': {'color': "#CD7F32", 'thickness': 0.4},
-                    'bgcolor': "white",
-                    'borderwidth': 3,
-                    'bordercolor': "#CD7F32",
-                    'steps': [
-                        {'range': [0, contrib_df['Commits'].max() * 0.5], 'color': "#f0f0f0"},
-                        {'range': [contrib_df['Commits'].max() * 0.5, contrib_df['Commits'].max()], 'color': "#d0d0d0"}
-                    ]
-                }
-            ))
-            fig_bronze.update_layout(height=250, margin=dict(l=10, r=10, t=50, b=10), paper_bgcolor="rgba(0,0,0,0)")
-            st.plotly_chart(fig_bronze, use_container_width=True)
+    for idx, contributor_row in top_3_contributors.reset_index(drop=True).iterrows():
+        medal = medal_styles[idx]
+        col = medal_cols[idx]
+        with col:
+            st.markdown(
+                f"<div style='text-align: center; padding: 20px; background: linear-gradient(135deg, {medal['gradient']}); border-radius: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);'>",
+                unsafe_allow_html=True,
+            )
+            st.markdown(f"## {medal['emoji']} **{medal['label']} MEDAL**")
+            st.markdown(f"### **{contributor_row['Contributor']}**")
+            st.markdown(f"#### **{contributor_row['Commits']:,} commits**")
+            st.markdown(f"</div>", unsafe_allow_html=True)
+            if PLOTLY_AVAILABLE:
+                fig_indicator = go.Figure(
+                    go.Indicator(
+                        mode="number+gauge",
+                        value=contributor_row["Commits"],
+                        domain={"x": [0, 1], "y": [0, 1]},
+                        title={"text": "Total Commits", "font": {"size": 18, "color": medal["color"]}},
+                        number={"font": {"size": 60, "color": medal["color"], "family": "Arial Black"}},
+                        gauge={
+                            "axis": {"range": [None, contrib_df["Commits"].max() * 1.2], "tickcolor": medal["color"]},
+                            "bar": {"color": medal["color"], "thickness": 0.4},
+                            "bgcolor": "white",
+                            "borderwidth": 3,
+                            "bordercolor": medal["color"],
+                            "steps": [
+                                {"range": [0, contrib_df["Commits"].max() * 0.5], "color": "#f0f0f0"},
+                                {"range": [contrib_df["Commits"].max() * 0.5, contrib_df["Commits"].max()], "color": "#d0d0d0"},
+                            ],
+                        },
+                    )
+                )
+                fig_indicator.update_layout(height=250, margin=dict(l=10, r=10, t=50, b=10), paper_bgcolor="rgba(0,0,0,0)")
+                st.plotly_chart(fig_indicator, use_container_width=True)
     
     # Detailed breakdown table for top 3 contributors
     st.markdown("### 📊 Detailed Contribution Breakdown")
@@ -1099,219 +1106,233 @@ if not contrib_df.empty and len(contrib_df) >= 3:
     )
     
     st.markdown("---")
-    
-    # Copy of sections moved here from "What Now ?" section
-    # BMW Repo Health Gauges - Real Git-based KPIs
-    if REPO_HEALTH_GAUGES_AVAILABLE and PLOTLY_AVAILABLE:
-        try:
-            render_repo_health_gauges(theme=theme, repo_path=ANALYZE_REPO_PATH)
-        except Exception as e:
-            st.error(f"Error rendering repo health gauges: {str(e)}")
-            st.info("Falling back to basic metrics display...")
-    else:
-        st.info("Repo health gauges not available. Install required dependencies.")
-    
-    st.markdown("---")
-    
-    # ============================================
-    # TOP 5 AND TOP 10 CHARTS SECTION
-    # ============================================
-    st.markdown("## 📊 Top 5 & Top 10 Analytics")
-    st.info("💡 **Quick Stats:** View the most active contributors, branches, files, and PRs at a glance!")
-    
-    # Top 5 Contributors Table
-    st.markdown("### 👥 Top 5 Contributors")
-    if not contrib_df.empty:
-        top_5_contributors = contrib_df.head(5).copy()
-        top_5_contributors['Rank'] = range(1, len(top_5_contributors) + 1)
-        top_5_contributors_display = top_5_contributors[['Rank', 'Contributor', 'Commits']].copy()
-        top_5_contributors_display.columns = ['Rank', 'Contributor', 'Commits']
-        top_5_contributors_display['Commits'] = top_5_contributors_display['Commits'].apply(lambda x: f"{x:,}")
-        st.dataframe(
-            top_5_contributors_display,
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "Rank": st.column_config.NumberColumn("Rank", width="small"),
-                "Contributor": st.column_config.TextColumn("Contributor", width="large"),
-                "Commits": st.column_config.TextColumn("Commits", width="medium")
-            }
-        )
-    else:
-        st.info("No contributor data available.")
-    
-    # Top Active Branches Table
-    st.markdown("### 🌿 Top 5 Active Branches")
-    if not branch_df.empty:
-        top_5_branches = branch_df.head(5).copy()
-        top_5_branches['Rank'] = range(1, len(top_5_branches) + 1)
-        top_5_branches_display = top_5_branches[['Rank', 'Branch', 'Commits', 'Updated Files']].copy()
-        top_5_branches_display.columns = ['Rank', 'Branch', 'Commits', 'Files Updated']
-        top_5_branches_display['Commits'] = top_5_branches_display['Commits'].apply(lambda x: f"{x:,}")
-        top_5_branches_display['Files Updated'] = top_5_branches_display['Files Updated'].apply(lambda x: f"{x:,}")
-        st.dataframe(
-            top_5_branches_display,
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "Rank": st.column_config.NumberColumn("Rank", width="small"),
-                "Branch": st.column_config.TextColumn("Branch", width="large"),
-                "Commits": st.column_config.TextColumn("Commits", width="medium"),
-                "Files Updated": st.column_config.TextColumn("Files Updated", width="medium")
-            }
-        )
-    else:
-        st.info("No branch data available.")
-    
-    # Top 5 Branches by Pull/Merge Requests Chart
-    st.markdown("### 🔀 Top 5 Branches — Pull / Merge Requests")
-    if PLOTLY_AVAILABLE and PLOTLY_EXPRESS_AVAILABLE:
-        try:
-            branch_pr_df = load_branch_pr_stats()
-            fig_branch_pr = top5_branch_pr_chart(branch_pr_df, theme=theme)
-            st.plotly_chart(fig_branch_pr, use_container_width=True)
-        except Exception as e:
-            st.error(f"Error rendering PR/MR chart: {str(e)}")
-            st.info("Falling back to table view...")
-            branch_pr_df = load_branch_pr_stats()
-            st.dataframe(branch_pr_df.head(5), use_container_width=True, hide_index=True)
-    else:
-        st.info("Plotly Express not available for PR/MR chart visualization.")
-        # Fallback to table view
+else:
+    st.info("No contributor data available for recognition.")
+
+# Copy of sections moved here from "What Now ?" section
+# BMW Repo Health Gauges - Real Git-based KPIs
+if REPO_HEALTH_GAUGES_AVAILABLE and PLOTLY_AVAILABLE:
+    try:
+        render_repo_health_gauges(theme=theme, repo_path=ANALYZE_REPO_PATH)
+    except Exception as e:
+        st.error(f"Error rendering repo health gauges: {str(e)}")
+        st.info("Falling back to basic metrics display...")
+else:
+    st.info("Repo health gauges not available. Install required dependencies.")
+
+st.markdown("---")
+
+# ============================================
+# TOP 5 AND TOP 10 CHARTS SECTION
+# ============================================
+st.markdown("## 📊 Top 5 & Top 10 Analytics")
+st.info("💡 **Quick Stats:** View the most active contributors, branches, files, and PRs at a glance!")
+
+# Top 5 Contributors Table
+st.markdown("### 👥 Top 5 Contributors")
+if not contrib_df.empty:
+    top_5_contributors = contrib_df.head(5).copy()
+    top_5_contributors['Rank'] = range(1, len(top_5_contributors) + 1)
+    top_5_contributors_display = top_5_contributors[['Rank', 'Contributor', 'Commits']].copy()
+    top_5_contributors_display.columns = ['Rank', 'Contributor', 'Commits']
+    top_5_contributors_display['Commits'] = top_5_contributors_display['Commits'].apply(lambda x: f"{x:,}")
+    st.dataframe(
+        top_5_contributors_display,
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "Rank": st.column_config.NumberColumn("Rank", width="small"),
+            "Contributor": st.column_config.TextColumn("Contributor", width="large"),
+            "Commits": st.column_config.TextColumn("Commits", width="medium")
+        }
+    )
+else:
+    st.info("No contributor data available.")
+
+# Top Active Branches Table
+st.markdown("### 🌿 Top 5 Active Branches")
+if not branch_df.empty:
+    top_5_branches = branch_df.head(5).copy()
+    top_5_branches['Rank'] = range(1, len(top_5_branches) + 1)
+    top_5_branches_display = top_5_branches[['Rank', 'Branch', 'Commits', 'Updated Files']].copy()
+    top_5_branches_display.columns = ['Rank', 'Branch', 'Commits', 'Files Updated']
+    top_5_branches_display['Commits'] = top_5_branches_display['Commits'].apply(lambda x: f"{x:,}")
+    top_5_branches_display['Files Updated'] = top_5_branches_display['Files Updated'].apply(lambda x: f"{x:,}")
+    st.dataframe(
+        top_5_branches_display,
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "Rank": st.column_config.NumberColumn("Rank", width="small"),
+            "Branch": st.column_config.TextColumn("Branch", width="large"),
+            "Commits": st.column_config.TextColumn("Commits", width="medium"),
+            "Files Updated": st.column_config.TextColumn("Files Updated", width="medium")
+        }
+    )
+else:
+    st.info("No branch data available.")
+
+# Top 5 Branches by Pull/Merge Requests Chart
+st.markdown("### 🔀 Top 5 Branches — Pull / Merge Requests")
+if PLOTLY_AVAILABLE and PLOTLY_EXPRESS_AVAILABLE:
+    try:
+        branch_pr_df = load_branch_pr_stats()
+        fig_branch_pr = top5_branch_pr_chart(branch_pr_df, theme=theme)
+        st.plotly_chart(fig_branch_pr, use_container_width=True)
+    except Exception as e:
+        st.error(f"Error rendering PR/MR chart: {str(e)}")
+        st.info("Falling back to table view...")
         branch_pr_df = load_branch_pr_stats()
         st.dataframe(branch_pr_df.head(5), use_container_width=True, hide_index=True)
-    
-    # Top Moving Parts and Updates Table
-    st.markdown("### 🔥 Top Moving Parts & Updates")
-    if not file_df.empty:
-        top_5_files = file_df.head(5).copy()
-        top_5_files['Rank'] = range(1, len(top_5_files) + 1)
-        
-        # Merge with AI insights if available
-        try:
-            has_insights = not insights_df.empty
-        except (NameError, AttributeError):
-            has_insights = False
-        
-        if has_insights:
-            top_5_files_display = top_5_files[['Rank', 'File', 'Changes']].copy()
-            top_5_files_display['Changes'] = top_5_files_display['Changes'].apply(lambda x: f"{x:,}")
-            
-            # Add AI insights columns
-            issues_list = []
-            recommendations_list = []
-            for idx, row in top_5_files.iterrows():
-                file_path = row['File']
-                file_insights = insights_df[insights_df['File'] == file_path]
-                if not file_insights.empty:
-                    insight = file_insights.iloc[0]
-                    issues_list.append(insight.get('Issues', 'No issues detected'))
-                    recommendations_list.append(insight.get('Suggested Action', 'No specific action'))
-                else:
-                    issues_list.append('No analysis available')
-                    recommendations_list.append('No recommendation')
-            
-            top_5_files_display['Issues'] = issues_list
-            top_5_files_display['Recommendation'] = recommendations_list
-            top_5_files_display.columns = ['Rank', 'File', 'Changes', 'Issues', 'Recommendation']
-        else:
-            top_5_files_display = top_5_files[['Rank', 'File', 'Changes']].copy()
-            top_5_files_display['Changes'] = top_5_files_display['Changes'].apply(lambda x: f"{x:,}")
-            top_5_files_display.columns = ['Rank', 'File', 'Changes']
-        
-        # Build column config dynamically
-        column_config = {
-            "Rank": st.column_config.NumberColumn("Rank", width="small"),
-            "File": st.column_config.TextColumn("File", width="large"),
-            "Changes": st.column_config.TextColumn("Changes", width="medium")
-        }
-        if 'Issues' in top_5_files_display.columns:
-            column_config["Issues"] = st.column_config.TextColumn("Issues", width="large")
-        if 'Recommendation' in top_5_files_display.columns:
-            column_config["Recommendation"] = st.column_config.TextColumn("Recommendation", width="large")
-        
-        st.dataframe(
-            top_5_files_display,
-            use_container_width=True,
-            hide_index=True,
-            column_config=column_config
-        )
-    else:
-        st.info("No file change data available.")
-    
-    st.markdown("---")
-    
-    # Copy of sections moved here from main sections
-    # Top 10 Modified Files per Branch
-    st.markdown("### 🗂 Top 10 Modified Files per Branch")
-    if branch_files_detail_df.empty:
-        st.info("No file change data available for the selected branches.")
-    else:
-        branch_files_display = branch_files_detail_df.copy()
-        branch_files_display["Changes"] = branch_files_display["Changes"].astype(int)
-        render_editable_table(branch_files_display, key="modified_files_table_moved")
-    
-    # GitHub-style Contribution Calendar
-    st.markdown("### 🔥 GitHub-Style Contribution Calendar (Last 12 Months)")
-    
-    calendar_raw = git("git log --pretty=format:'%an|%ad' --date=short", ANALYZE_REPO_PATH)
-    calendar_records = []
-    for line in calendar_raw.split("\n"):
-        if "|" not in line:
-            continue
-        author, date_str = line.split("|", 1)
-        calendar_records.append([author.strip(), date_str.strip(), 1])
-    
-    if calendar_records:
-        calendar_df = pd.DataFrame(calendar_records, columns=["author", "date", "commits"])
-        calendar_df["date"] = pd.to_datetime(calendar_df["date"])
-        
-        end_date = pd.Timestamp.today().normalize()
-        start_date = end_date - pd.Timedelta(days=365)
-        calendar_df = calendar_df[(calendar_df["date"] >= start_date) & (calendar_df["date"] <= end_date)]
-        
-        if calendar_df.empty:
-            st.info("No commit activity found for the last 12 months.")
-        else:
-            calendar_df["week"] = calendar_df["date"].dt.to_period("W")
-            week_range = pd.period_range(start=start_date.to_period("W"), end=end_date.to_period("W"), freq="W")
-            
-            weekly = calendar_df.groupby(["author", "week"])["commits"].sum().unstack(fill_value=0)
-            weekly = weekly.reindex(columns=week_range, fill_value=0)
-            weekly["total"] = weekly.sum(axis=1)
-            weekly = weekly.sort_values("total", ascending=False).drop(columns=["total"])
-            
-            week_labels = [period.start_time.strftime("%Y-%m-%d") for period in weekly.columns]
-            display_df = weekly.copy().astype(int)
-            display_df.columns = week_labels
-            
-            bar_color = "#2563eb"
-            styled_calendar = (
-                display_df.style
-                .format("{:.0f}")
-                .bar(axis=1, color=bar_color)
-            )
-            st.dataframe(styled_calendar, width="stretch")
-    else:
-        st.info("No commit history found to build the calendar.")
-    
-    # Top 10 Active Branches
-    st.markdown("### 🌿 Top 10 Active Branches")
-    render_editable_table(branch_df, key="top_branches_table_moved")
-    
-    # Last 10 PRs (Merged)
-    st.markdown("### 🔄 Last 10 PRs (Merged)")
-    if pr_df.empty:
-        st.info("No merged PR history available.")
-    else:
-        render_editable_table(pr_df, key="pr_table_moved")
-    
-    st.markdown("---")
 else:
-    if not contrib_df.empty:
-        st.info(f"🏆 **Thank you to all contributors!** Currently showing {len(contrib_df)} contributor(s).")
+    st.info("Plotly Express not available for PR/MR chart visualization.")
+    # Fallback to table view
+    branch_pr_df = load_branch_pr_stats()
+    st.dataframe(branch_pr_df.head(5), use_container_width=True, hide_index=True)
+
+# Top Moving Parts and Updates Table
+st.markdown("### 🔥 Top Moving Parts & Updates")
+if not file_df.empty:
+    top_5_files = file_df.head(5).copy()
+    top_5_files['Rank'] = range(1, len(top_5_files) + 1)
+    
+    # Merge with AI insights if available
+    try:
+        has_insights = not insights_df.empty
+    except (NameError, AttributeError):
+        has_insights = False
+    
+    if has_insights:
+        top_5_files_display = top_5_files[['Rank', 'File', 'Changes']].copy()
+        top_5_files_display['Changes'] = top_5_files_display['Changes'].apply(lambda x: f"{x:,}")
+        
+        # Add AI insights columns
+        issues_list = []
+        recommendations_list = []
+        for idx, row in top_5_files.iterrows():
+            file_path = row['File']
+            file_insights = insights_df[insights_df['File'] == file_path]
+            if not file_insights.empty:
+                insight = file_insights.iloc[0]
+                issues_list.append(insight.get('Issues', 'No issues detected'))
+                recommendations_list.append(insight.get('Suggested Action', 'No specific action'))
+            else:
+                issues_list.append('No analysis available')
+                recommendations_list.append('No recommendation')
+        
+        top_5_files_display['Issues'] = issues_list
+        top_5_files_display['Recommendation'] = recommendations_list
+        top_5_files_display.columns = ['Rank', 'File', 'Changes', 'Issues', 'Recommendation']
     else:
-        st.info("No contributor data available for recognition.")
+        top_5_files_display = top_5_files[['Rank', 'File', 'Changes']].copy()
+        top_5_files_display['Changes'] = top_5_files_display['Changes'].apply(lambda x: f"{x:,}")
+        top_5_files_display.columns = ['Rank', 'File', 'Changes']
+    
+    # Build column config dynamically
+    column_config = {
+        "Rank": st.column_config.NumberColumn("Rank", width="small"),
+        "File": st.column_config.TextColumn("File", width="large"),
+        "Changes": st.column_config.TextColumn("Changes", width="medium")
+    }
+    if 'Issues' in top_5_files_display.columns:
+        column_config["Issues"] = st.column_config.TextColumn("Issues", width="large")
+    if 'Recommendation' in top_5_files_display.columns:
+        column_config["Recommendation"] = st.column_config.TextColumn("Recommendation", width="large")
+    
+    st.dataframe(
+        top_5_files_display,
+        use_container_width=True,
+        hide_index=True,
+        column_config=column_config
+    )
+else:
+    st.info("No file change data available.")
+
+st.markdown("---")
+
+# Copy of sections moved here from main sections
+# Top 10 Modified Files per Branch
+st.markdown("### 🗂 Top 10 Modified Files per Branch")
+if branch_files_detail_df.empty:
+    st.info("No file change data available for the selected branches.")
+else:
+    branch_files_display = branch_files_detail_df.copy()
+    branch_files_display["Changes"] = branch_files_display["Changes"].astype(int)
+    render_editable_table(branch_files_display, key="modified_files_table_moved")
+
+# GitHub-style Contribution Calendar
+st.markdown("### 🔥 GitHub-Style Contribution Calendar (Last 12 Months)")
+
+calendar_raw = git("git log --pretty=format:'%an|%ad' --date=short", ANALYZE_REPO_PATH)
+calendar_records = []
+for line in calendar_raw.split("\n"):
+    if "|" not in line:
+        continue
+    author, date_str = line.split("|", 1)
+    calendar_records.append([author.strip(), date_str.strip(), 1])
+
+if calendar_records:
+    calendar_df = pd.DataFrame(calendar_records, columns=["author", "date", "commits"])
+    calendar_df["date"] = pd.to_datetime(calendar_df["date"])
+    
+    end_date = pd.Timestamp.today().normalize()
+    start_date = end_date - pd.Timedelta(days=365)
+    calendar_df = calendar_df[(calendar_df["date"] >= start_date) & (calendar_df["date"] <= end_date)]
+    
+    if calendar_df.empty:
+        st.info("No commit activity found for the last 12 months.")
+    else:
+        calendar_df["week"] = calendar_df["date"].dt.to_period("W")
+        week_range = pd.period_range(start=start_date.to_period("W"), end=end_date.to_period("W"), freq="W")
+        
+        weekly = calendar_df.groupby(["author", "week"])["commits"].sum().unstack(fill_value=0)
+        weekly = weekly.reindex(columns=week_range, fill_value=0)
+        weekly["total"] = weekly.sum(axis=1)
+        weekly = weekly.sort_values("total", ascending=False).drop(columns=["total"])
+        
+        week_labels = [period.start_time.strftime("%Y-%m-%d") for period in weekly.columns]
+        display_df = weekly.copy().astype(int)
+        display_df.columns = week_labels
+        
+        bar_color = "#2563eb"
+        styled_calendar = (
+            display_df.style
+            .format("{:.0f}")
+            .bar(axis=1, color=bar_color)
+        )
+        st.dataframe(styled_calendar, width="stretch")
+else:
+    st.info("No commit history found to build the calendar.")
+
+# Top 10 Active Branches
+st.markdown("### 🌿 Top 10 Active Branches")
+render_editable_table(branch_df, key="top_branches_table_moved")
+
+# Last 10 PRs (Merged)
+st.markdown("### 🔄 Last 10 PRs (Merged)")
+if pr_df.empty:
+    st.info("No merged PR history available.")
+else:
+    render_editable_table(pr_df, key="pr_table_moved")
+
+# Related repositories (upstream/downstream/side)
+st.markdown("### 🌐 Related Repositories (Upstream/Downstream/Side Streams)")
+related_df = discover_related_repos(ANALYZE_REPO_PATH)
+if related_df.empty:
+    st.info("No linked repositories detected (remotes or submodules).")
+else:
+    st.dataframe(
+        related_df,
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "Name": st.column_config.TextColumn("Name", width="medium"),
+            "Type": st.column_config.TextColumn("Relationship", width="medium"),
+            "Source": st.column_config.TextColumn("URL", width="large"),
+        },
+    )
+
+st.markdown("---")
 
 # ---------------------------------------------------
 # Complete Component Version Inventory (Replaces OpenStack Component Versions)
