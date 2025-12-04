@@ -536,6 +536,49 @@ def discover_related_repos(repo_path: str | None) -> pd.DataFrame:
             seen.add(key)
             unique_rows.append(row)
 
+    # Scan README and repo files for referenced Git repos
+    def extract_repo_urls(text: str) -> list[str]:
+        urls = set()
+        patterns = [
+            r"https?://github\\.com/[\\w.-]+/[\\w.-]+",
+            r"git@github\\.com:[\\w.-]+/[\\w.-]+\\.git",
+        ]
+        for pattern in patterns:
+            for match in re.findall(pattern, text):
+                urls.add(clean_repo_url(match))
+        return list(urls)
+
+    try:
+        readme_candidates = list(Path(repo_path).glob("README*"))
+        for readme in readme_candidates:
+            content = readme.read_text(errors="ignore")
+            for url in extract_repo_urls(content):
+                unique_rows.append(
+                    {
+                        "Name": Path(url).stem or url,
+                        "Type": "Referenced (README)",
+                        "Source": url,
+                    }
+                )
+    except Exception:
+        pass
+
+    # Light-weight scan across repo files for GitHub references
+    try:
+        for path in Path(repo_path).rglob("*"):
+            if path.is_file() and path.suffix.lower() in {".md", ".txt", ".yaml", ".yml", ".json"}:
+                content = path.read_text(errors="ignore")
+                for url in extract_repo_urls(content):
+                    unique_rows.append(
+                        {
+                            "Name": Path(url).stem or url,
+                            "Type": f"Referenced ({path.relative_to(repo_path)})",
+                            "Source": url,
+                        }
+                    )
+    except Exception:
+        pass
+
     return pd.DataFrame(unique_rows, columns=["Name", "Type", "Source"])
 
 # Initialize session state for repo URL
@@ -1148,6 +1191,23 @@ if not contrib_df.empty:
 else:
     st.info("No contributor data available.")
 
+# Related repositories (upstream/downstream/side)
+st.markdown("### 🌐 Related Repositories (Upstream/Downstream/Side Streams)")
+related_df = discover_related_repos(ANALYZE_REPO_PATH)
+if related_df.empty:
+    st.info("No linked repositories detected (remotes, submodules, or file references).")
+else:
+    st.dataframe(
+        related_df,
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "Name": st.column_config.TextColumn("Name", width="medium"),
+            "Type": st.column_config.TextColumn("Relationship", width="medium"),
+            "Source": st.column_config.TextColumn("URL", width="large"),
+        },
+    )
+
 # Top Active Branches Table
 st.markdown("### 🌿 Top 5 Active Branches")
 if not branch_df.empty:
@@ -1313,23 +1373,6 @@ if pr_df.empty:
     st.info("No merged PR history available.")
 else:
     render_editable_table(pr_df, key="pr_table_moved")
-
-# Related repositories (upstream/downstream/side)
-st.markdown("### 🌐 Related Repositories (Upstream/Downstream/Side Streams)")
-related_df = discover_related_repos(ANALYZE_REPO_PATH)
-if related_df.empty:
-    st.info("No linked repositories detected (remotes or submodules).")
-else:
-    st.dataframe(
-        related_df,
-        use_container_width=True,
-        hide_index=True,
-        column_config={
-            "Name": st.column_config.TextColumn("Name", width="medium"),
-            "Type": st.column_config.TextColumn("Relationship", width="medium"),
-            "Source": st.column_config.TextColumn("URL", width="large"),
-        },
-    )
 
 st.markdown("---")
 
