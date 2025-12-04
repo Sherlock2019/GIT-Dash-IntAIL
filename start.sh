@@ -30,7 +30,7 @@ echo "🔍 Checking for existing processes on port $PORT..."
 EXISTING_PID=$(lsof -ti:$PORT 2>/dev/null || true)
 if [ ! -z "$EXISTING_PID" ]; then
     echo "⚠️  Found existing process(es) on port $PORT: $EXISTING_PID"
-    echo "🔪 Killing existing process(es)..."
+    echo "🔪 Killing existing process(es) on port $PORT..."
     kill -9 $EXISTING_PID 2>/dev/null || true
     sleep 2
     echo "✅ Port $PORT is now free"
@@ -38,12 +38,14 @@ else
     echo "✅ Port $PORT is available"
 fi
 
-# Also kill any streamlit processes that might be running
-STREAMLIT_PIDS=$(pgrep -f "streamlit run" 2>/dev/null || true)
-if [ ! -z "$STREAMLIT_PIDS" ]; then
-    echo "🔪 Killing existing Streamlit processes: $STREAMLIT_PIDS"
-    kill -9 $STREAMLIT_PIDS 2>/dev/null || true
-    sleep 1
+# Also free the default Streamlit UI port (8501) if it differs from $PORT
+if [ "$PORT" != "8501" ]; then
+    EXTRA_PID=$(lsof -ti:8501 2>/dev/null || true)
+    if [ ! -z "$EXTRA_PID" ]; then
+        echo "🔪 Killing existing process(es) on default Streamlit port 8501: $EXTRA_PID"
+        kill -9 $EXTRA_PID 2>/dev/null || true
+        sleep 1
+    fi
 fi
 
 echo ""
