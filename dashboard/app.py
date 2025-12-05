@@ -1339,6 +1339,75 @@ else:
 st.markdown("---")
 
 # ============================================
+# Latest Commits Section
+# ============================================
+st.markdown("## 🧾 Latest 10 Commits")
+if ANALYZE_REPO_PATH:
+    try:
+        raw_commits = git(
+            "git log -10 --pretty=format:'%H||%an||%ad||%s' --date=iso-strict",
+            ANALYZE_REPO_PATH
+        )
+    except Exception as exc:
+        raw_commits = ""
+        st.error(f"Unable to fetch recent commits: {exc}")
+
+    commit_records = []
+    for line in raw_commits.split("\n"):
+        if not line.strip() or "||" not in line:
+            continue
+        try:
+            commit_hash, author, date, message = line.split("||", 3)
+        except ValueError:
+            continue
+        files_raw = git(
+            f"git show {commit_hash} --name-only --pretty=format:''",
+            ANALYZE_REPO_PATH
+        )
+        files = [f"`{file.strip()}`" for file in files_raw.split("\n") if file.strip()]
+
+        diff_raw = git(
+            f"git show {commit_hash} --format='' --stat --unified=2 --patch",
+            ANALYZE_REPO_PATH
+        )
+        diff_snippet = (diff_raw.strip() if diff_raw else "")
+        max_diff = 800
+        if len(diff_snippet) > max_diff:
+            diff_snippet = diff_snippet[:max_diff] + "\n... (truncated)"
+
+        commit_records.append({
+            "hash": commit_hash,
+            "short_hash": commit_hash[:7],
+            "author": author,
+            "date": date,
+            "message": message,
+            "files": files,
+            "diff": diff_snippet
+        })
+
+    if commit_records:
+        for record in commit_records:
+            expander_label = (
+                f"{record['short_hash']} — {record['message'] or '(no message)'}"
+            )
+            with st.expander(expander_label):
+                st.markdown(f"**Author:** {record['author']}  \n**Date:** {record['date']}")
+                if record["files"]:
+                    st.markdown("**Files changed:**")
+                    for file_line in record["files"]:
+                        st.markdown(f"- {file_line}")
+                else:
+                    st.markdown("_No files listed for this commit._")
+                if record["diff"]:
+                    st.code(record["diff"], language="diff")
+                else:
+                    st.markdown("_No diff available for this commit._")
+    else:
+        st.info("No recent commits were returned for the selected repository.")
+else:
+    st.info("Select a repository to display its recent commits.")
+
+# ============================================
 # TOP 5 AND TOP 10 CHARTS SECTION
 # ============================================
 st.markdown("## 📊 Top 5 & Top 10 Analytics")
