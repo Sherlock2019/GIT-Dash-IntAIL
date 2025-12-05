@@ -1,6 +1,4 @@
 import subprocess
-import statistics
-import json
 import shlex
 from datetime import datetime
 
@@ -22,102 +20,109 @@ def sh(cmd, repo_path=None):
 
 
 # -------------------------------------------------------
-# KPI #1 — Commit Frequency
+# Branch Balance Score
 # -------------------------------------------------------
-def get_commit_frequency(repo_path=None):
+def get_branch_balance_score(repo_path=None):
+    """Score how balanced commits are across branches."""
     try:
-        count = int(sh("git rev-list --count HEAD", repo_path))
-        # Heuristic scaling to 0–100%
-        score = min(100, (count / 2000) * 100)
-        return round(score, 2), count
+        branches = [
+            line.strip()
+            for line in sh("git branch --format='%(refname:short)'", repo_path).splitlines()
+            if line.strip()
+        ]
+        counts = []
+        for branch in branches:
+            count = sh(f"git rev-list --count {shlex.quote(branch)}", repo_path)
+            counts.append(int(count))
+        if not counts:
+            return 100, {"top_share": 0.0, "total_commits": 0, "branches": 0}
+
+        total = sum(counts)
+        if total == 0:
+            return 100, {"top_share": 0.0, "total_commits": 0, "branches": len(branches)}
+
+        top_commits = max(counts)
+        share = top_commits / total
+        score = round(max(0.0, min(100.0, (1 - min(share, 0.95)) * 100)), 2)
+        return score, {
+            "top_share": round(share, 3),
+            "top_commits": top_commits,
+            "total_commits": total,
+            "branches": len(branches)
+        }
     except:
-        return 0, 0
+        return 0, {}
 
 
-# -------------------------------------------------------
-# KPI #2 — PR Review Velocity
-# -------------------------------------------------------
-# Logic:
-# - find merge commits (those with "Merge pull request")
-# - extract time difference between parent commits
-# - compute average (scaled to 0–100)
-def get_review_velocity(repo_path=None):
+def get_branch_staleness_score(repo_path=None):
+    """Score how stale branches are (lower is better)."""
     try:
-        log = sh(
-            "git log --merges --pretty='%ct %p' --grep='Merge pull request'",
+        refs = sh(
+            "git for-each-ref --format='%(refname:short)||%(committerdate:unix)' refs/heads/",
             repo_path
         ).splitlines()
-
-        deltas = []
-        for line in log:
-            parts = line.split()
-            if len(parts) < 3:
+        now = datetime.now()
+        ages = []
+        for line in refs:
+            if "||" not in line:
                 continue
-
-            merge_ts = int(parts[0])
-            parent_ts = int(sh(f"git show -s --pretty='%ct' {parts[2]}", repo_path))
-            delta_hours = (merge_ts - parent_ts) / 3600
-            deltas.append(delta_hours)
-
-        if not deltas:
-            return 10, None  # very slow / no PRs
-
-        median_hours = statistics.median(deltas)
-        # scale: 0–48h → 0–100 score
-        score = max(0, min(100, (48 / median_hours) * 100))
-        return round(score, 2), round(median_hours, 2)
-    except:
-        return 0, None
-
-
-# -------------------------------------------------------
-# KPI #3 — Churn Stability
-# -------------------------------------------------------
-def get_churn_stability(repo_path=None):
-    try:
-        lines = sh("git log --pretty=tformat: --numstat", repo_path).splitlines()
-        additions, deletions = 0, 0
-
-        for l in lines:
-            parts = l.split()
-            if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-                additions += int(parts[0])
-                deletions += int(parts[1])
-
-        churn = additions + deletions
-
-        # estimate total code size
-        kloc = int(sh("git ls-files | xargs wc -l | tail -1", repo_path).split()[0])
-        if kloc == 0:
-            return 0, 0
-
-        churn_ratio = churn / kloc  # bigger = noisier
-        score = max(0, min(100, (1 / churn_ratio) * 100)) if churn_ratio > 0 else 100
-
-        return round(score, 2), churn
+            branch, ts = line.split("||", 1)
+            ts = ts.strip()
+            if not ts.isdigit():
+                continue
+            last_seen = datetime.fromtimestamp(int(ts))
+            ages.append((now - last_seen).days)
+        if not ages:
+            return 100, 0
+        average_age = sum(ages) / len(ages)
+        deviation = min(average_age / 30.0, 1)
+        score = round(max(0.0, min(100.0, 100 - (deviation * 100))), 2)
+        return score, round(average_age, 2)
     except:
         return 0, 0
 
 
-# -------------------------------------------------------
-# Collect repo health metrics
-# -------------------------------------------------------
+def get_file_hotspot_score(repo_path=None):
+    """Score whether a small number of files dominate recent changes."""
+    try:
+        file_counts = []
+        lines = sh(
+            "git log --name-only --pretty=format:'' | grep -v '^$' | sort | uniq -c | sort -nr",
+            repo_path
+        ).splitlines()
+        for line in lines:
+            parts = line.strip().split(maxsplit=1)
+            if len(parts) != 2:
+                continue
+            count = int(parts[0])
+            file_counts.append({"file": parts[1], "count": count})
+        if not file_counts:
+            return 100, {"top_share": 0.0, "top_file": None, "total_changes": 0}
+
+        total_changes = sum(item["count"] for item in file_counts)
+        if total_changes == 0:
+            return 100, {"top_share": 0.0, "top_file": None, "total_changes": 0}
+
+        top_item = file_counts[0]
+        share = top_item["count"] / total_changes
+        score = round(max(0.0, min(100.0, (1 - min(share, 0.95)) * 100)), 2)
+        return score, {
+            "top_share": round(share, 3),
+            "top_file": top_item["file"],
+            "top_changes": top_item["count"],
+            "total_changes": total_changes
+        }
+    except:
+        return 0, {}
+
+
 def load_repo_health(repo_path=None):
-    commit_score, commit_count = get_commit_frequency(repo_path)
-    review_score, review_hours = get_review_velocity(repo_path)
-    churn_score, churn_ops = get_churn_stability(repo_path)
+    balance_score, balance_meta = get_branch_balance_score(repo_path)
+    staleness_score, staleness_meta = get_branch_staleness_score(repo_path)
+    hotspot_score, hotspot_meta = get_file_hotspot_score(repo_path)
 
     return {
-        "Commit Frequency": {
-            "pct": commit_score,
-            "raw": commit_count
-        },
-        "Review Velocity": {
-            "pct": review_score,
-            "raw": review_hours
-        },
-        "Code Churn Stability": {
-            "pct": churn_score,
-            "raw": churn_ops
-        }
+        "Branch Balance": {"pct": balance_score, "raw": balance_meta},
+        "Branch Staleness": {"pct": staleness_score, "raw": staleness_meta},
+        "Hotspot Concentration": {"pct": hotspot_score, "raw": hotspot_meta}
     }

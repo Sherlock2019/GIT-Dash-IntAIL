@@ -1,5 +1,7 @@
+import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
+from pathlib import Path
 from repo_health_metrics import load_repo_health
 
 try:
@@ -48,9 +50,66 @@ def bmw_gauge(title, percent, theme):
     return fig
 
 
-def render_repo_health_gauges(theme=None, repo_path=None):
-    """Render repo health gauges using the theme system"""
-    st.subheader("🏎 BMW Repo Health Dashboard")
+def categorize_drift_detail(detail: str) -> str:
+    """Derive a status label from the drift report text."""
+    text = detail.lower()
+    if not text:
+        return "Unknown"
+    if "skipped" in text:
+        return "Skipped"
+    if "cluster reachable" in text:
+        return "Connected"
+    if "drift comparison generated" in text:
+        return "Captured"
+    if "drift" in text:
+        return "Alert"
+    return "Info"
+
+
+def load_drift_indicators(report_dir):
+    """Parse the latest drift-report.md into indicator rows."""
+    if not report_dir:
+        return pd.DataFrame()
+    drift_file = Path(report_dir) / "drift-report.md"
+    if not drift_file.exists():
+        return pd.DataFrame()
+
+    rows = []
+    current_section = None
+    buffer = []
+    for raw_line in drift_file.read_text().splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("## "):
+            if current_section:
+                details = " ".join(buffer).strip()
+                rows.append({
+                    "Indicator": current_section,
+                    "Status": categorize_drift_detail(details),
+                    "Details": details
+                })
+            current_section = line[3:].strip()
+            buffer = []
+            continue
+        if line.startswith("# "):
+            continue
+        buffer.append(line)
+
+    if current_section:
+        details = " ".join(buffer).strip()
+        rows.append({
+            "Indicator": current_section,
+            "Status": categorize_drift_detail(details),
+            "Details": details
+        })
+
+    return pd.DataFrame(rows)
+
+
+def render_repo_health_gauges(theme=None, repo_path=None, report_dir=None):
+    """Render repo deviation gauges using the theme system"""
+    st.subheader("🏎 Repository Deviation Dashboard")
 
     # Get theme from theme manager if not provided
     if theme is None:
@@ -76,19 +135,51 @@ def render_repo_health_gauges(theme=None, repo_path=None):
     col1, col2, col3 = st.columns(3)
 
     with col1:
+        balance_meta = data.get("Branch Balance", {}).get("raw", {})
         st.plotly_chart(
-            bmw_gauge("Commit Frequency", data["Commit Frequency"]["pct"], theme),
+            bmw_gauge("Branch Balance", data["Branch Balance"]["pct"], theme),
             use_container_width=True
+        )
+        top_share = balance_meta.get("top_share", 0.0)
+        branches = balance_meta.get("branches", 0)
+        st.caption(
+            f"Top branch share: {top_share*100:.1f}% across {branches} branches"
         )
 
     with col2:
+        staleness_meta = data.get("Branch Staleness", {}).get("raw", 0)
         st.plotly_chart(
-            bmw_gauge("Review Velocity", data["Review Velocity"]["pct"], theme),
+            bmw_gauge("Branch Staleness", data["Branch Staleness"]["pct"], theme),
             use_container_width=True
+        )
+        st.caption(
+            f"Avg. branch age: {staleness_meta:.1f} days since last commit"
         )
 
     with col3:
+        hotspot_meta = data.get("Hotspot Concentration", {}).get("raw", {})
         st.plotly_chart(
-            bmw_gauge("Code Churn Stability", data["Code Churn Stability"]["pct"], theme),
+            bmw_gauge("Hotspot Concentration", data["Hotspot Concentration"]["pct"], theme),
             use_container_width=True
         )
+        hotspot_share = hotspot_meta.get("top_share", 0.0)
+        top_file = hotspot_meta.get("top_file", "N/A")
+        st.caption(
+            f"{top_file} accounts for {hotspot_share*100:.1f}% of recent changes"
+        )
+
+    drift_df = load_drift_indicators(report_dir)
+    st.markdown("### Drift Indicators & Alerts")
+    if not drift_df.empty:
+        st.dataframe(
+            drift_df,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Indicator": st.column_config.TextColumn("Indicator", width="medium"),
+                "Status": st.column_config.TextColumn("Status", width="small"),
+                "Details": st.column_config.TextColumn("Details", width="large"),
+            }
+        )
+    else:
+        st.info("No drift report found for the latest scan. Run drift detection to populate this table.")

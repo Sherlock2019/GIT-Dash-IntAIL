@@ -1367,7 +1367,7 @@ else:
 # BMW Repo Health Gauges - Real Git-based KPIs
 if REPO_HEALTH_GAUGES_AVAILABLE and PLOTLY_AVAILABLE:
     try:
-        render_repo_health_gauges(theme=theme, repo_path=ANALYZE_REPO_PATH)
+        render_repo_health_gauges(theme=theme, repo_path=ANALYZE_REPO_PATH, report_dir=latest)
     except Exception as e:
         st.error(f"Error rendering repo health gauges: {str(e)}")
         st.info("Falling back to basic metrics display...")
