@@ -107,6 +107,59 @@ def load_drift_indicators(report_dir):
     return pd.DataFrame(rows)
 
 
+def summarize_drift_metrics(drift_df):
+    """Produce human-friendly metrics from parsed drift indicators."""
+    drift_rows = []
+    for row in drift_df.to_dict("records"):
+        status = str(row.get("Status", "")).lower()
+        details = str(row.get("Details", "")).lower()
+        if status == "alert" or "drift" in details:
+            drift_rows.append(row)
+
+    drift_count = len(drift_rows)
+    severity_score = drift_count * 2.0
+    for row in drift_rows:
+        if "critical" in str(row.get("Details", "")).lower():
+            severity_score += 2.0
+        if "major" in str(row.get("Details", "")).lower():
+            severity_score += 1.0
+    severity_score = min(10.0, severity_score)
+
+    auto_fix_keywords = ["auto-fix", "auto fix", "self-heal", "self heal", "self-healing", "self healing"]
+    auto_fix = any(
+        any(keyword in str(row.get("Details", "")).lower() for keyword in auto_fix_keywords)
+        for row in drift_rows
+    )
+
+    drift_items = [row.get("Indicator", "N/A") for row in drift_rows if row.get("Indicator")]
+
+    if drift_count == 0:
+        status_text = "🟢 No Drift"
+        status_color = "#2ecc71"
+        summary_sentence = "Everything OK 👍"
+    elif severity_score >= 8:
+        status_text = "🔴 Critical Drift – Needs Fix Now"
+        status_color = "#e74c3c"
+        summary_sentence = "🚨 System changed unexpectedly — needs attention!"
+    else:
+        status_text = "🟡 Minor Drift Detected"
+        status_color = "#f1c40f"
+        summary_sentence = "⚠️ Something changed. Check settings."
+
+    if drift_count > 0 and severity_score < 5:
+        summary_sentence = "Minor drift detected, keep an eye on it."
+
+    return {
+        "status_text": status_text,
+        "status_color": status_color,
+        "drift_count": drift_count,
+        "severity_score": round(severity_score, 1),
+        "auto_fix": auto_fix,
+        "drift_items": drift_items,
+        "summary_sentence": summary_sentence
+    }
+
+
 def render_repo_health_gauges(theme=None, repo_path=None, report_dir=None):
     """Render repo deviation gauges using the theme system"""
     st.subheader("🏎 Repository Deviation Dashboard")
@@ -196,7 +249,39 @@ def render_repo_health_gauges(theme=None, repo_path=None, report_dir=None):
             st.metric("Total change entries", f"{int(total_changes):,}")
 
     drift_df = load_drift_indicators(report_dir)
-    st.markdown("### Drift Indicators & Alerts")
+    drift_summary = summarize_drift_metrics(drift_df)
+
+    st.markdown("### ✅ SUPER SIMPLE DRIFT KPIs (Human-Friendly)")
+
+    status_html = f"""
+    <div style="padding:20px; background:{drift_summary['status_color']}; border-radius:12px; text-align:center; font-size:24px; color:#111;">
+        <strong>{drift_summary['status_text']}</strong>
+    </div>
+    """
+    st.markdown(status_html, unsafe_allow_html=True)
+
+    kpi_cols = st.columns(4)
+    with kpi_cols[0]:
+        st.metric("Drifted Resources", drift_summary["drift_count"])
+    with kpi_cols[1]:
+        st.metric("Severity (0-10)", f"{drift_summary['severity_score']}")
+    with kpi_cols[2]:
+        st.metric("Auto-Fix Available", "YES" if drift_summary["auto_fix"] else "NO")
+    with kpi_cols[3]:
+        st.metric("Affected Areas", len(drift_summary["drift_items"]) if drift_summary["drift_items"] else "None")
+
+    st.markdown("**Where is the drift?**")
+    if drift_summary["drift_items"]:
+        for item in drift_summary["drift_items"][:5]:
+            st.markdown(f"- {item}")
+        if len(drift_summary["drift_items"]) > 5:
+            st.markdown(f"- ...and {len(drift_summary['drift_items']) - 5} more")
+    else:
+        st.markdown("_No drifted areas detected._")
+
+    st.info(f"Summary: {drift_summary['summary_sentence']}")
+
+    st.markdown("### 🚨 Drift Alerts Table")
     if not drift_df.empty:
         st.dataframe(
             drift_df,
