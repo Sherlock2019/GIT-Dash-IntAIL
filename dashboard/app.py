@@ -578,6 +578,20 @@ def _cache_folder_for_url(repo_url: str) -> Path:
     digest = hashlib.sha1(normalized.encode()).hexdigest()[:8]
     return REPO_CACHE_DIR / f"{repo_base}_{digest}"
 
+def ensure_full_history(repo_path: Path) -> None:
+    """Ensure cached clones are not shallow so analytics have the full commit history."""
+    try:
+        is_shallow = git("rev-parse --is-shallow-repository", repo_path).strip().lower()
+        if is_shallow == "true":
+            fetch_cmd = (
+                f"git -C {shlex.quote(str(repo_path))} fetch "
+                "--unshallow --tags --force --all"
+            )
+            subprocess.run(fetch_cmd, shell=True, capture_output=True, text=True)
+    except Exception as exc:
+        if DEBUG_IMPORTS:
+            print(f"[DEBUG] Could not ensure full history for {repo_path}: {exc}")
+
 def record_repo_clone(repo_url: str, repo_path: Path) -> None:
     """Track a clone in the cache and trim older entries."""
     normalized = clean_repo_url(repo_url)
@@ -816,6 +830,7 @@ if st.session_state.get('trigger_repo_clone', False):
 
             cached_path = get_cached_repo_path(cleaned_url)
             if cached_path:
+                ensure_full_history(cached_path)
                 repo_ready_path = cached_path
                 reused_cache = True
             else:
@@ -823,7 +838,8 @@ if st.session_state.get('trigger_repo_clone', False):
                 _ensure_repo_cache_dir()
                 if clone_path.exists():
                     shutil.rmtree(clone_path)
-                clone_cmd = f"git clone --depth 1 {shlex.quote(cleaned_url)} {shlex.quote(str(clone_path))}"
+                # Clone the full history so contribution metrics reflect all contributors.
+                clone_cmd = f"git clone {shlex.quote(cleaned_url)} {shlex.quote(str(clone_path))}"
                 result = subprocess.run(clone_cmd, shell=True, capture_output=True, text=True, timeout=300)
                 if result.returncode == 0:
                     record_repo_clone(cleaned_url, clone_path)
