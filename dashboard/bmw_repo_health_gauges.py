@@ -111,6 +111,15 @@ def render_repo_health_gauges(theme=None, repo_path=None, report_dir=None):
     """Render repo deviation gauges using the theme system"""
     st.subheader("🏎 Repository Deviation Dashboard")
 
+    st.markdown(
+        """
+        **Gauge explanations:**
+        - **Branch Balance** reflects how evenly commits are spread across active branches; lower imbalance (higher score) means fewer single-branch bottlenecks.
+        - **Branch Staleness** warns when branches go long periods without commits; the score drops as the average branch age grows.
+        - **Hotspot Concentration** flags when very few files soak up the majority of edits, indicating potential technical debt or risky hotspots.
+        """
+    )
+
     # Get theme from theme manager if not provided
     if theme is None:
         if THEME_AVAILABLE:
@@ -141,10 +150,16 @@ def render_repo_health_gauges(theme=None, repo_path=None, report_dir=None):
             use_container_width=True
         )
         top_share = balance_meta.get("top_share", 0.0)
-        branches = balance_meta.get("branches", 0)
+        branch_count = balance_meta.get("branches", 0)
         st.caption(
-            f"Top branch share: {top_share*100:.1f}% across {branches} branches"
+            f"Top branch share: {top_share*100:.1f}% across {branch_count} branches"
         )
+        metric_cols = st.columns(2)
+        with metric_cols[0]:
+            st.metric("Top branch share", f"{top_share*100:.1f}%")
+        with metric_cols[1]:
+            total_commits = balance_meta.get("total_commits", 0)
+            st.metric("Commits tracked", f"{int(total_commits):,}")
 
     with col2:
         staleness_meta = data.get("Branch Staleness", {}).get("raw", 0)
@@ -155,6 +170,11 @@ def render_repo_health_gauges(theme=None, repo_path=None, report_dir=None):
         st.caption(
             f"Avg. branch age: {staleness_meta:.1f} days since last commit"
         )
+        age_cols = st.columns(2)
+        with age_cols[0]:
+            st.metric("Average branch age", f"{staleness_meta:.1f} days")
+        with age_cols[1]:
+            st.metric("Active branches", f"{branch_count}")
 
     with col3:
         hotspot_meta = data.get("Hotspot Concentration", {}).get("raw", {})
@@ -167,6 +187,13 @@ def render_repo_health_gauges(theme=None, repo_path=None, report_dir=None):
         st.caption(
             f"{top_file} accounts for {hotspot_share*100:.1f}% of recent changes"
         )
+        hotspot_cols = st.columns(2)
+        with hotspot_cols[0]:
+            top_changes = hotspot_meta.get("top_changes", 0)
+            st.metric("Top file edits", f"{int(top_changes):,}")
+        with hotspot_cols[1]:
+            total_changes = hotspot_meta.get("total_changes", 0)
+            st.metric("Total change entries", f"{int(total_changes):,}")
 
     drift_df = load_drift_indicators(report_dir)
     st.markdown("### Drift Indicators & Alerts")
