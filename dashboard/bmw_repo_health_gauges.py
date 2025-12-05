@@ -1,53 +1,8 @@
 import pandas as pd
 import streamlit as st
-import plotly.graph_objects as go
 from pathlib import Path
 from repo_health_metrics import load_repo_health
-
-try:
-    from theme_manager import get_theme
-    THEME_AVAILABLE = True
-except ImportError:
-    THEME_AVAILABLE = False
-
-
-def bmw_gauge(title, percent, theme):
-    """Create a BMW-style gauge using the theme system"""
-    color_good = theme["good"]
-    color_warn = theme["warn"]
-    color_bad = theme["bad"]
-    
-    fig = go.Figure(go.Indicator(
-        mode="gauge+number",
-        value=percent,
-        title={"text": title, "font": {"size": 22, "color": theme["text"]}},
-        number={"suffix": "%", "font": {"color": theme["text"], "size": 46}},
-        gauge={
-            "axis": {"range": [0, 100], "tickcolor": theme["text"]},
-            "bgcolor": theme["bg"],
-            "bar": {"color": theme["accent"]},
-            "steps": [
-                {"range": [0, 40], "color": color_bad},
-                {"range": [40, 70], "color": color_warn},
-                {"range": [70, 100], "color": color_good},
-            ],
-            "threshold": {
-                "line": {"color": theme["accent_glow"], "width": 6},
-                "thickness": 0.8,
-                "value": percent
-            }
-        }
-    ))
-
-    fig.update_layout(
-        paper_bgcolor=theme["chart_bg"],
-        plot_bgcolor=theme["chart_bg"],
-        margin=dict(l=5, r=5, t=40, b=5),
-        font=dict(color=theme["text"]),
-        xaxis_gridcolor=theme["chart_grid"],
-        yaxis_gridcolor=theme["chart_grid"]
-    )
-    return fig
+from simple_gauge import simple_gauge
 
 
 def categorize_drift_detail(detail: str) -> str:
@@ -173,35 +128,14 @@ def render_repo_health_gauges(theme=None, repo_path=None, report_dir=None):
         """
     )
 
-    # Get theme from theme manager if not provided
-    if theme is None:
-        if THEME_AVAILABLE:
-            theme = get_theme()
-        else:
-            # Fallback theme
-            theme = {
-                "bg": "#000000",
-                "card": "rgba(15, 15, 15, 0.85)",
-                "text": "#EAF6FF",
-                "accent": "#00A8FF",
-                "accent_glow": "rgba(0, 168, 255, 0.65)",
-                "good": "#00FFCC",
-                "warn": "#FFB300",
-                "bad": "#FF4D4D",
-                "chart_bg": "#000000",
-                "chart_grid": "#333333",
-            }
-
     data = load_repo_health(repo_path)
 
     col1, col2, col3 = st.columns(3)
 
     with col1:
         balance_meta = data.get("Branch Balance", {}).get("raw", {})
-        st.plotly_chart(
-            bmw_gauge("Branch Balance", data["Branch Balance"]["pct"], theme),
-            use_container_width=True
-        )
+        balance_pct = data.get("Branch Balance", {}).get("pct", 0)
+        simple_gauge("Branch Balance", balance_pct)
         top_share = balance_meta.get("top_share", 0.0)
         branch_count = balance_meta.get("branches", 0)
         st.caption(
@@ -216,10 +150,8 @@ def render_repo_health_gauges(theme=None, repo_path=None, report_dir=None):
 
     with col2:
         staleness_meta = data.get("Branch Staleness", {}).get("raw", 0)
-        st.plotly_chart(
-            bmw_gauge("Branch Staleness", data["Branch Staleness"]["pct"], theme),
-            use_container_width=True
-        )
+        staleness_pct = data.get("Branch Staleness", {}).get("pct", 0)
+        simple_gauge("Branch Staleness", staleness_pct)
         st.caption(
             f"Avg. branch age: {staleness_meta:.1f} days since last commit"
         )
@@ -231,10 +163,8 @@ def render_repo_health_gauges(theme=None, repo_path=None, report_dir=None):
 
     with col3:
         hotspot_meta = data.get("Hotspot Concentration", {}).get("raw", {})
-        st.plotly_chart(
-            bmw_gauge("Hotspot Concentration", data["Hotspot Concentration"]["pct"], theme),
-            use_container_width=True
-        )
+        hotspot_pct = data.get("Hotspot Concentration", {}).get("pct", 0)
+        simple_gauge("Hotspot Concentration", hotspot_pct)
         hotspot_share = hotspot_meta.get("top_share", 0.0)
         top_file = hotspot_meta.get("top_file", "N/A")
         st.caption(
