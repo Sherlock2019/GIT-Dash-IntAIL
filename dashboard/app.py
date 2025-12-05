@@ -938,7 +938,7 @@ with st.expander("📑 Quick Navigation - Jump to Section", expanded=False):
     - 📊 Repository Overview (above)
     - 🥇 Top 3 Contributors with Medals (below)
     - 🏎 BMW Repo Health Dashboard
-    - 👥 **Top 5 Contributors Table**
+    - 👥 **Top 10 Contributors Table**
     - 🌿 **Top 5 Active Branches**
     - 🔀 **Top 5 Branches — Pull / Merge Requests (Chart)**
     - 🔥 **Top Moving Parts & Updates (Top 5 Files)**
@@ -959,19 +959,34 @@ insights_df = pd.DataFrame()
 
 # 1. Contributors
 try:
-    contributors = git("git shortlog -sn --all", ANALYZE_REPO_PATH)
-    contributors_list = [l.strip() for l in contributors.split("\n") if l.strip()]
-    if contributors_list:
-        contrib_df = pd.DataFrame(
-            [l.split(maxsplit=1) for l in contributors_list[:10]],
-            columns=["Commits", "Contributor"]
-        )
+    raw_author_data = git("git log --format='%aN||%aE' --all", ANALYZE_REPO_PATH)
+    contributors_list = [line.strip() for line in raw_author_data.split("\n") if line.strip()]
+    author_counts: dict[tuple[str, str], int] = {}
+    for entry in contributors_list:
+        parts = entry.split("||")
+        if len(parts) != 2:
+            continue
+        author_name, author_email = parts
+        key = (author_name.strip(), author_email.strip())
+        author_counts[key] = author_counts.get(key, 0) + 1
+
+    if author_counts:
+        sorted_authors = sorted(author_counts.items(), key=lambda item: item[1], reverse=True)
+        contrib_rows = [
+            {
+                "Commits": count,
+                "Contributor": name,
+                "Email": email,
+            }
+            for (name, email), count in sorted_authors
+        ]
+        contrib_df = pd.DataFrame(contrib_rows)
         contrib_df["Commits"] = contrib_df["Commits"].astype(int)
     else:
-        contrib_df = pd.DataFrame(columns=["Commits", "Contributor"])
+        contrib_df = pd.DataFrame(columns=["Commits", "Contributor", "Email"])
 except Exception as e:
     st.error(f"Error extracting contributors: {e}")
-    contrib_df = pd.DataFrame(columns=["Commits", "Contributor"])
+    contrib_df = pd.DataFrame(columns=["Commits", "Contributor", "Email"])
 
 # 2. Branch Commit Count
 branches = git("git branch -r --format='%(refname:short)'", ANALYZE_REPO_PATH).split("\n")
@@ -1043,32 +1058,50 @@ def branch_recent_updates(branch_name: str, limit: int = 5) -> list[str]:
     return [line.strip() for line in log_output.split("\n") if line.strip()]
 
 def branch_file_details(branch_name: str, limit: int = 10):
-    log_output = git(f"git log {branch_name} --pretty=format:'%ad||' --date=short --name-only", ANALYZE_REPO_PATH)
+    git_branch = shlex.quote(branch_name)
+    log_output = git(
+        f"git log {git_branch} --pretty=format:'%ad||%aN||%aE' --date=short --name-only",
+        ANALYZE_REPO_PATH
+    )
     if not log_output:
         return []
     stats = {}
-    current_date = None
+    current_meta = {"date": None, "author": "Unknown", "email": "Unknown"}
     for line in log_output.split("\n"):
         entry = line.strip()
         if not entry:
             continue
-        if entry.endswith("||"):
-            current_date = entry[:-2]
+        if "||" in entry:
+            parts = [part.strip() for part in entry.split("||", 2)]
+            current_meta["date"] = parts[0] or None
+            current_meta["author"] = parts[1] if len(parts) > 1 and parts[1] else "Unknown"
+            current_meta["email"] = parts[2] if len(parts) > 2 and parts[2] else "Unknown"
             continue
         file_path = entry
         if not file_path:
             continue
         if file_path not in stats:
-            stats[file_path] = {"count": 0, "last_date": current_date}
+            stats[file_path] = {
+                "count": 0,
+                "last_date": None,
+                "last_author": "Unknown",
+                "last_email": "Unknown",
+            }
         stats[file_path]["count"] += 1
-        # Keep the latest date
-        if stats[file_path]["last_date"] is None or (current_date and current_date > stats[file_path]["last_date"]):
-            stats[file_path]["last_date"] = current_date
+        # Keep the latest date and author info
+        top_date = stats[file_path].get("last_date")
+        new_date = current_meta["date"]
+        if new_date and (top_date is None or new_date >= top_date):
+            stats[file_path]["last_date"] = new_date
+            stats[file_path]["last_author"] = current_meta["author"]
+            stats[file_path]["last_email"] = current_meta["email"]
     top_items = sorted(stats.items(), key=lambda x: x[1]["count"], reverse=True)[:limit]
     return [
         {
             "Branch": branch_name,
             "File": path,
+            "Name": data.get("last_author", "Unknown"),
+            "Email": data.get("last_email", "Unknown"),
             "Changes": data["count"],
             "Last Change": data["last_date"] or "",
             "Latest Diff": branch_latest_diff(branch_name, path)
@@ -1080,7 +1113,10 @@ branch_file_rows = []
 for branch_name in branch_df["Branch"]:
     branch_file_rows.extend(branch_file_details(branch_name))
 
-branch_files_detail_df = pd.DataFrame(branch_file_rows, columns=["Branch", "File", "Changes", "Last Change", "Latest Diff"])
+branch_files_detail_df = pd.DataFrame(
+    branch_file_rows,
+    columns=["Branch", "File", "Name", "Email", "Changes", "Last Change", "Latest Diff"]
+)
 branch_updates_map = {branch: branch_recent_updates(branch) for branch in branch_df["Branch"]}
 
 COMMENT_COLUMN_CONFIG = {
@@ -1302,6 +1338,7 @@ if not contrib_df.empty:
         breakdown_rows.append({
             'Medal': medal,
             'Contributor': contributor_name,
+            'Email': contributor_row.get('Email', 'N/A'),
             'Total Commits': f"{total_commits:,}",
             'Top Branches': top_branches_str,
             'Top Files': top_files_str
@@ -1315,6 +1352,7 @@ if not contrib_df.empty:
         column_config={
             "Medal": st.column_config.TextColumn("Medal", width="small"),
             "Contributor": st.column_config.TextColumn("Contributor", width="medium"),
+            "Email": st.column_config.TextColumn("Email", width="medium"),
             "Total Commits": st.column_config.TextColumn("Total Commits", width="small"),
             "Top Branches": st.column_config.TextColumn("Top Branches", width="large"),
             "Top Files": st.column_config.TextColumn("Top Files", width="large")
@@ -1345,7 +1383,7 @@ st.markdown("## 🧾 Latest 10 Commits")
 if ANALYZE_REPO_PATH:
     try:
         raw_commits = git(
-            "git log -10 --pretty=format:'%H||%an||%ad||%s' --date=iso-strict",
+            "git log -10 --pretty=format:'%H||%an||%ae||%ad||%s' --date=iso-strict",
             ANALYZE_REPO_PATH
         )
     except Exception as exc:
@@ -1357,7 +1395,7 @@ if ANALYZE_REPO_PATH:
         if not line.strip() or "||" not in line:
             continue
         try:
-            commit_hash, author, date, message = line.split("||", 3)
+            commit_hash, author, author_email, date, message = line.split("||", 4)
         except ValueError:
             continue
         files_raw = git(
@@ -1379,6 +1417,7 @@ if ANALYZE_REPO_PATH:
             "hash": commit_hash,
             "short_hash": commit_hash[:7],
             "author": author,
+            "author_email": author_email,
             "date": date,
             "message": message,
             "files": files,
@@ -1400,6 +1439,7 @@ if ANALYZE_REPO_PATH:
                 "Commit": record["short_hash"],
                 "Message": record["message"] or "(no message)",
                 "Author": record["author"],
+                "Author Email": record["author_email"],
                 "Date": record["date"],
                 "Files": files_display,
                 "Diff Preview": diff_preview
@@ -1414,6 +1454,7 @@ if ANALYZE_REPO_PATH:
                 "Commit": st.column_config.TextColumn("Commit", width="small"),
                 "Message": st.column_config.TextColumn("Message", width="medium"),
                 "Author": st.column_config.TextColumn("Author", width="small"),
+                "Author Email": st.column_config.TextColumn("Author Email", width="medium"),
                 "Date": st.column_config.TextColumn("Date", width="small"),
                 "Files": st.column_config.TextColumn("Files", width="large"),
                 "Diff Preview": st.column_config.TextColumn("Diff Preview", width="large"),
@@ -1425,7 +1466,11 @@ if ANALYZE_REPO_PATH:
                 f"{record['short_hash']} — {record['message'] or '(no message)'}"
             )
             with st.expander(expander_label):
-                st.markdown(f"**Author:** {record['author']}  \n**Date:** {record['date']}")
+                st.markdown(
+                    f"**Author:** {record['author']}  \n"
+                    f"**Author Email:** {record['author_email']}  \n"
+                    f"**Date:** {record['date']}"
+                )
                 if record["files"]:
                     st.markdown("**Files changed:**")
                     for file_line in record["files"]:
@@ -1447,21 +1492,22 @@ else:
 st.markdown("## 📊 Top 5 & Top 10 Analytics")
 st.info("💡 **Quick Stats:** View the most active contributors, branches, files, and PRs at a glance!")
 
-# Top 5 Contributors Table
-st.markdown("### 👥 Top 5 Contributors")
+# Top 10 Contributors Table
+st.markdown("### 👥 Top 10 Contributors")
 if not contrib_df.empty:
-    top_5_contributors = contrib_df.head(5).copy()
-    top_5_contributors['Rank'] = range(1, len(top_5_contributors) + 1)
-    top_5_contributors_display = top_5_contributors[['Rank', 'Contributor', 'Commits']].copy()
-    top_5_contributors_display.columns = ['Rank', 'Contributor', 'Commits']
-    top_5_contributors_display['Commits'] = top_5_contributors_display['Commits'].apply(lambda x: f"{x:,}")
+    top_n = 10
+    top_contributors = contrib_df.head(top_n).copy()
+    top_contributors['Rank'] = range(1, len(top_contributors) + 1)
+    top_contributors_display = top_contributors[['Rank', 'Contributor', 'Email', 'Commits']].copy()
+    top_contributors_display['Commits'] = top_contributors_display['Commits'].apply(lambda x: f"{x:,}")
     st.dataframe(
-        top_5_contributors_display,
+        top_contributors_display,
         use_container_width=True,
         hide_index=True,
         column_config={
             "Rank": st.column_config.NumberColumn("Rank", width="small"),
             "Contributor": st.column_config.TextColumn("Contributor", width="large"),
+            "Email": st.column_config.TextColumn("Email", width="medium"),
             "Commits": st.column_config.TextColumn("Commits", width="medium")
         }
     )
@@ -1594,7 +1640,22 @@ if branch_files_detail_df.empty:
 else:
     branch_files_display = branch_files_detail_df.copy()
     branch_files_display["Changes"] = branch_files_display["Changes"].astype(int)
-    render_editable_table(branch_files_display, key="modified_files_table_moved")
+    column_order = ["Branch", "File", "Name", "Email", "Changes", "Last Change", "Latest Diff"]
+    branch_files_display = branch_files_display[column_order]
+    branch_file_columns = {
+        "Branch": st.column_config.TextColumn("Branch", width="medium"),
+        "File": st.column_config.TextColumn("File", width="large"),
+        "Name": st.column_config.TextColumn("Name", width="medium"),
+        "Email": st.column_config.TextColumn("Email", width="medium"),
+        "Changes": st.column_config.NumberColumn("Changes", width="small"),
+        "Last Change": st.column_config.TextColumn("Last Change", width="small"),
+        "Latest Diff": st.column_config.TextColumn("Latest Diff", width="large"),
+    }
+    render_editable_table(
+        branch_files_display,
+        key="modified_files_table_moved",
+        column_config=branch_file_columns
+    )
 
 # GitHub-style Contribution Calendar
 st.markdown("### 🔥 GitHub-Style Contribution Calendar (Last 12 Months)")
@@ -1757,6 +1818,24 @@ if inventory_loaded and inv_df is not None and not inv_df.empty:
     
     # Display table with editable Comments column
     if not filtered_df.empty:
+        inventory_sort_columns = list(filtered_df.columns)
+        if inventory_sort_columns:
+            default_sort_idx = inventory_sort_columns.index("Component") if "Component" in inventory_sort_columns else 0
+            sort_col = st.selectbox(
+                "Sort inventory by",
+                options=inventory_sort_columns,
+                index=default_sort_idx,
+                key="inventory_sort_col"
+            )
+            sort_dir = st.radio(
+                "Sort direction",
+                options=["Ascending", "Descending"],
+                index=0,
+                horizontal=True,
+                key="inventory_sort_direction"
+            )
+            ascending = sort_dir == "Ascending"
+            filtered_df = filtered_df.sort_values(by=sort_col, ascending=ascending)
         # Ensure Comments column exists and convert to string type
         if 'Comments' not in filtered_df.columns:
             filtered_df['Comments'] = ''
@@ -2053,7 +2132,27 @@ if repo_scan_loaded and repo_table_df is not None and not repo_table_df.empty:
             filtered_repo_df['File'].str.contains(search_term, case=False, na=False) |
             filtered_repo_df['Compatibility Issues'].astype(str).str.contains(search_term, case=False, na=False)
         ]
-    
+
+    if not filtered_repo_df.empty:
+        repo_sort_columns = list(filtered_repo_df.columns)
+        if repo_sort_columns:
+            default_repo_sort_idx = repo_sort_columns.index("Component") if "Component" in repo_sort_columns else 0
+            repo_sort_col = st.selectbox(
+                "Sort compatibility table by",
+                options=repo_sort_columns,
+                index=default_repo_sort_idx,
+                key="repo_sort_col"
+            )
+            repo_sort_dir = st.radio(
+                "Sort direction",
+                options=["Ascending", "Descending"],
+                index=0,
+                horizontal=True,
+                key="repo_sort_direction"
+            )
+            repo_ascending = repo_sort_dir == "Ascending"
+            filtered_repo_df = filtered_repo_df.sort_values(by=repo_sort_col, ascending=repo_ascending)
+
     # Color code by issues
     def highlight_issues(row):
         issues = str(row['Compatibility Issues']).upper()
