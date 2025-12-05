@@ -1386,6 +1386,40 @@ if ANALYZE_REPO_PATH:
         })
 
     if commit_records:
+        table_rows = []
+        for record in commit_records:
+            files_display = ", ".join(record["files"]) if record["files"] else "No files listed"
+            diff_preview = record["diff"].replace("\n", " ").strip()
+            diff_preview = " ".join(diff_preview.split())  # collapse whitespace
+            if not diff_preview:
+                diff_preview = "No diff available"
+            elif len(diff_preview) > 200:
+                diff_preview = diff_preview[:197] + "..."
+
+            table_rows.append({
+                "Commit": record["short_hash"],
+                "Message": record["message"] or "(no message)",
+                "Author": record["author"],
+                "Date": record["date"],
+                "Files": files_display,
+                "Diff Preview": diff_preview
+            })
+
+        summary_df = pd.DataFrame(table_rows)
+        summary_df = wrap_dataframe_text(summary_df, width=60)
+        st.dataframe(
+            summary_df,
+            use_container_width=True,
+            column_config={
+                "Commit": st.column_config.TextColumn("Commit", width="small"),
+                "Message": st.column_config.TextColumn("Message", width="medium"),
+                "Author": st.column_config.TextColumn("Author", width="small"),
+                "Date": st.column_config.TextColumn("Date", width="small"),
+                "Files": st.column_config.TextColumn("Files", width="large"),
+                "Diff Preview": st.column_config.TextColumn("Diff Preview", width="large"),
+            }
+        )
+
         for record in commit_records:
             expander_label = (
                 f"{record['short_hash']} — {record['message'] or '(no message)'}"
